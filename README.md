@@ -2,7 +2,7 @@
 
 <img src="readme_banner.png" alt="Collisions Canada banner" width="100%" />
 
-This repository brings together empirical research, statistical modeling, and interactive reporting on **road safety and traffic collisions in Canada (1999–2024)**. Using public collision microdata and aggregate statistics from **Transport Canada** and **Statistics Canada**, the research is organized into three independent studies examining all-road-user collision severity, vulnerable road users (bicyclists), and commercial heavy freight (road tractors).
+This repository brings together empirical research, statistical modeling, and interactive reporting on **road safety and traffic collisions in Canada (1999–2024)**. Using public collision microdata and aggregate statistics from **Transport Canada** and **Statistics Canada**, the research is organized into three complementary studies examining all-road-user collision severity, vulnerable road users (bicyclists), and commercial heavy freight (road tractors).
 
 ---
 
@@ -30,14 +30,14 @@ The primary reports, policy briefs, and interactive applications produced across
 Each project under [`projects/`](projects/README.md) is self-contained with its own data pipeline, validation suite, executed Jupyter notebooks, and written reports.
 
 ### 1. [Road to Safety: All-Road-User Severity, Corridors & Triage](projects/road_to_safety/README.md)
-Investigates collision severity across **2.95 million candidate collisions (1999–2021)** and national aggregate trends (**2005–2024**), evaluating machine learning severity models, urban corridor exposure screening, and operational triage rules.
+Investigates collision severity across **2.95 million candidate collisions (1999–2021)** and national aggregate trends (**2005–2024**), evaluating machine learning severity models, corridor exposure screening and retrospective severity thresholds.
 * **Key Findings & Written Reports**:
   * **[Exploratory & Descriptive Analysis](projects/road_to_safety/docs/descriptive_analysis.md)**: Long-term casualty trends, time-of-day/seasonal patterns, and weather, surface, and road configuration risk profiles.
   * **[Operational Action Plan Results](projects/road_to_safety/docs/operational_action_plan_results.md)**: Synthesis of four applied studies:
-    1. *Toronto Corridor Exposure Pilot* (Empirical Bayes / Negative Binomial Safety Performance Functions across 1,546 road corridors).
+    1. *Toronto Corridor Exposure Pilot* (Empirical Bayes / Negative Binomial Safety Performance Functions using short counts to estimate motor-vehicle travel).
     2. *Road-User & Vehicle Typology Severity Models* (quantifying vulnerability across pedestrians, bicyclists, motorcyclists, and heavy trucks).
-    3. *3-Tier Operational Triage* (cost-utility decision thresholds and intake vs. post-collision information value).
-    4. *Prospective Drift Monitoring* (PSI and calibration tracking for post-2021 releases).
+    3. *Retrospective Threshold Scenarios* (cost-utility decision thresholds and intake vs. post-collision information value).
+    4. *Prospective Drift Monitoring* (CSV validation and fixed-model scoring, verified with synthetic annual files).
   * **[Severity Modeling Baseline](projects/road_to_safety/docs/severity_modeling.md)**, **[Temporal Calibration Study](projects/road_to_safety/docs/temporal_calibration_v1_results.md)** & **[Calibration Stress Test](projects/road_to_safety/docs/calibration_stress_v1_results.md)**: Chronological evaluation of predictive models and post-hoc probability calibration.
   * **[Policy Evidence Synthesis](projects/road_to_safety/docs/policy_evidence.md)** & **[Data Quality Assessment](projects/road_to_safety/docs/data_quality_assessment.md)**.
 * **Notebooks & Evidence Catalog**:
@@ -51,7 +51,7 @@ Examines national bicycle-involved collisions, bicyclist casualties (**712 death
 * **Key Highlights**:
   * Recorded bicycle involvements fell **27.0%** from 2010 to 2023 overall, but rebounded **+21.1%** in 2023 compared to 2022 (exceeding 2019 pre-pandemic levels by 5.9%).
   * Heavy unit trucks and road tractors are co-involved in only **2.05%** of linked bicycle casualty collisions (2010–2021) but account for **20.36%** of fatal bicycle collisions (**10.8×** and **18.9×** higher fatality share than light-duty vehicles).
-  * Linking national severity models with Toronto corridor vehicle-kilometres travelled (VKT) shows that Major and Minor Arterials concentrate **82.3%** of monitored cyclist KSI (killed or seriously injured) crashes.
+  * In Toronto, major and minor arterials account for **85.65%** of cyclist KSI collisions on segments with an in-window short traffic count. Only **62 of 830** snapped cyclist KSI collisions have a matching segment and count year.
 * **Key Findings & Written Reports**:
   * **[Corridor Exposure & Heavy-Vehicle Lethality Synthesis](projects/bicycles/docs/corridor_exposure_synthesis.md)**
   * **[Dataset Validation & Benchmark Reconciliation](projects/bicycles/docs/validation.md)**
@@ -70,10 +70,10 @@ Analyzes collisions involving commercial road tractors (semi-trucks) across Cana
   * **[Project Status & Executive Summary](projects/trucks/docs/project_status.md)**: Overview of all research questions, completed analyses, and key takeaways.
   * **[Descriptive Trend Findings (1999–2021)](projects/trucks/reports/trends/findings.md)**: Long-term trajectory of road-tractor collisions and fatal collision share compared against non-tractor benchmarks.
   * **[Casualty Findings — Who is Harmed?](projects/trucks/reports/casualties/findings.md)**: Breakdown of fatalities and injuries between tractor occupants and other road users sharing the road.
-  * **[Weather, Surface & Road Condition Findings](projects/trucks/reports/conditions/findings.md)**: Comparison of environmental and road settings between tractor-involved and non-tractor collisions.
+  * **[Weather, Surface & Road Condition Findings](projects/trucks/docs/conditions_findings.md)**: Comparison of environmental and road settings between tractor-involved and non-tractor collisions.
   * **[Configuration Decomposition](projects/trucks/reports/decomposition/findings.md)**: Separating changes in fatal collision rates into shifts in collision configuration mix versus within-configuration severity.
   * **[VKT Exposure Sensitivity (2015–2021)](projects/trucks/docs/model_normalized_vkt_sensitivity.md)**: Normalizing collision trends against Transport Canada Table 10 heavy-truck vehicle-kilometres travelled.
-  * **[Vehicle Age (`V_YEAR`) Severity Audit](projects/trucks/docs/vehicle_age_severity.md)**: Evaluating whether older road tractors exhibit higher conditional fatality rates after controlling for speed limit, road configuration, and weather.
+  * **[Vehicle Age (`V_YEAR`) Severity Audit](projects/trucks/docs/vehicle_age_severity.md)**: Evaluating whether older road tractors exhibit higher conditional fatality rates after adjusting for collision year, road configuration and alignment, weather, and hour band.
 * **Notebooks**:
   * **[Executed Notebooks Index (9 notebooks)](projects/trucks/notebooks/README.md)**
 
@@ -89,14 +89,18 @@ Analyzes collisions involving commercial road tractors (semi-trucks) across Cana
 
 ## Reproducibility & Technical Verification
 
-Each project manages its own Python environment via [`uv`](https://docs.astral.sh/uv/) and can be reproduced independently from its directory (see [the project organization guide](projects/README.md)).
+Each project manages its own Python environment via [`uv`](https://docs.astral.sh/uv/) (see [the project organization guide](projects/README.md)). The Bicycles corridor synthesis also needs the prepared Toronto pilot and typology outputs from Road to Safety.
 
-From the repository root, you can run the full automated verification suite (120 tests across all three projects) or rebuild the portfolio deliverables:
+From the repository root, use uv to install the locked Python 3.13 dependencies and run the fixture checks. The full check also requires the local data and analysis outputs listed in the project verification guides.
 
 ```bash
 make verify        # Run portable test suites across all three projects
 make verify-full   # Run full test suites including local derived dataset assertions
-make report-rts    # Rebuild Road to Safety HTML reports, PDF policy brief, and portfolio ZIP
+make verify-reports # Rebuild both Trucks HTML files and check public report evidence
+make report-rts    # Rebuild Road to Safety HTML, PDF, and ZIP from local experiment artifacts
 make report-trucks # Rebuild Trucks interactive telemetry data app
 ```
 
+The [Road to Safety](projects/road_to_safety/tests/README.md) and [Bicycles](projects/bicycles/tests/README.md) verification guides list the shared inputs. Full Truck checks require the prepared collision and casualty datasets and the pinned reference tables from the [Truck build guide](projects/trucks/README.md).
+
+GitHub Actions runs `make verify` and `make verify-reports` from a clean checkout. Report checks require Python 3 and Node.js. They rebuild and compare both Trucks HTML files, exercise the chart script against its embedded source tables, and check the published Road to Safety story, ZIP, and delivery hashes. A full Road to Safety rebuild needs the validated local experiment artifacts; see the [portfolio verification guide](projects/road_to_safety/docs/portfolio_validation.md).

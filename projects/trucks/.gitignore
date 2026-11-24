@@ -16,6 +16,9 @@
 !/reports/trends/**
 !/reports/casualties
 !/reports/casualties/**
+!/reports/conditions
+/reports/conditions/*
+!/reports/conditions/category_fatal_shares.csv
 !/reports/decomposition
 !/reports/decomposition/**
 !/reports/source_revision

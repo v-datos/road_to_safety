@@ -11,4 +11,6 @@ segments_with_studies_only_post_2023,615,Segments whose count studies occurred e
 segments_with_single_year_count,6273,Segments with traffic counts observed in only 1 calendar year (43.5%)
 segments_with_multi_year_counts,8137,Segments with traffic counts observed in >= 2 distinct calendar years (56.5%)
 median_study_duration_hours,72.0,Median duration of short-term count studies (typically 72h / 3 days)
+window_segments,11809,Segments with a count beginning and ending in 2006–2023
+window_cross_year_studies,0,Excluded from the same-year sensitivity
 exposure_screening_proxy_caveat,AADT-proxy exposure screening estimate,FHWA TMG caveat: short-duration 72h counts without seasonal adjustment factors; screening proxy only

@@ -65,7 +65,7 @@ def build(draft=False):
         for row in evidence["policies"])
     narrative = f"""
 <nav aria-label="Story sections"><a href="#trend">National trend</a><a href="#when">When</a>
-<a href="#roads">Conditions</a><a href="#where">Where</a><a href="#prediction">Severity</a><a href="#operational">Operational Toolkit</a><a href="#actions">Actions</a></nav>
+<a href="#roads">Conditions</a><a href="#where">Where</a><a href="#prediction">Severity</a><a href="#operational">Applied studies</a><a href="#actions">Actions</a></nav>
 <section id="trend"><div class="kicker">01 · Canada in view</div><h2>Road casualties over two decades</h2>
 <p>Transport Canada recorded 2,050 road fatalities and 130,551 injuries in 2024. Explore annual published totals since 2005.</p>
 <div class="controls"><label>People <select id="annual-metric"><option value="fatalities">Killed</option>
@@ -112,18 +112,18 @@ def build(draft=False):
 <p>{escape(summary)}</p>
 <p class="note">The model estimates fatal severity among recorded collisions with casualties. Predicting whether a crash will happen requires traffic exposure and observations of uneventful travel. The tested years were previously examined.</p>
 <details><summary>Model results and reliability</summary>{model_panel(evidence)}</details></section>
-<section id="operational"><div class="kicker">06 · Operational Decision-Support Toolkit (Phases 1–4)</div><h2>Corridor exposure rates, road-user typologies, 3-tier triage and drift monitoring</h2>
-<p>Explore the four operational extensions (retrospective research prototypes): Toronto Centreline + AADT corridor safety performance functions (exposure-proxy screening rates), person/vehicle typology severity drivers (<code>P_USER</code> and <code>V_TYPE</code>), cost-utility 3-tier operational triage, and prospective 2022+ NCDB drift monitoring (live ingestion pending).</p>
-<div class="controls"><label>Operational view <select id="operational-view">
-<option value="corridors">Phase 1 · Top Empirical Bayes Priority Corridors (Toronto KSI / 100M VKT)</option>
-<option value="road_classes">Phase 1 · Exposure-Normalized Rates by Functional Road Class</option>
-<option value="typology">Phase 2 · Road-User &amp; Vehicle Typology Adjusted Odds Ratios (M2)</option>
-<option value="triage">Phase 3 · 3-Tier Operational Triage &amp; Mutually Exclusive Risk Bands (2020–2021)</option>
-<option value="monitoring">Phase 4 · Prospective 2022+ NCDB Calibration &amp; Covariate Drift Monitor</option>
+<section id="operational"><div class="kicker">06 · Applied research studies</div><h2>Corridor screening, recorded severity and model drift</h2>
+<p>Toronto rates use short counts to estimate motor-vehicle kilometres. The national severity cutoffs illustrate retrospective research scenarios. Drift results combine 2017–2021 history and synthetic scenarios.</p>
+<div class="controls"><label>Research view <select id="operational-view">
+<option value="corridors">Toronto corridor ranks</option>
+<option value="road_classes">Road class screening</option>
+<option value="typology">Road-user and vehicle types</option>
+<option value="triage">Retrospective severity bands</option>
+<option value="monitoring">Historical and simulated drift</option>
 </select></label></div>
 <p id="operational-reading" class="reading" aria-live="polite"></p>
-<ol class="bar-list" id="operational-bars" aria-label="Operational decision-support comparison"></ol>
-{empty_table('operational-table','Operational decision-support evidence table')}
+<ol class="bar-list" id="operational-bars" aria-label="Applied research comparison"></ol>
+{empty_table('operational-table','Applied research evidence table')}
 </section>
 <section id="actions"><div class="kicker">07 · Practical next steps</div><h2>Where local evidence can guide action</h2>{recommendations}
 <p>{crosslinks}</p>

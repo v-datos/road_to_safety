@@ -9,3 +9,7 @@ The two new notebooks executed all three code cells each without errors. The geo
 The [delivery receipt](../reports/portfolio/verification.json) records final artifact hashes. Research evidence remains in the versioned experiment receipt and [model card](../models/tree_comparison_v1_card.md).
 
 The map uses generalized 2021 cartographic geometry with polygon parts below 25 square kilometres omitted for display. Outcome prediction remains conditional on recorded casualty collisions. The later evaluation reuses previously inspected years.
+
+The November 23, 2026 refresh corrected the Toronto cohort and exposure assumptions and updated the threshold and drift labels. The local suite passed 129 full checks. The six-page brief and desktop and mobile report views were rechecked. The refreshed receipt binds the new files and confirms the ZIP contains the exact versions of the three deliverables.
+
+`make verify-reports` compares the public story’s national series and geography with the checked-in sources and validates the four published deliverable hashes and ZIP contents. `make report-rts` rebuilds from the local experiment outputs. A rebuild can change file hashes. Review the rebuilt artifacts before refreshing the publication receipt.

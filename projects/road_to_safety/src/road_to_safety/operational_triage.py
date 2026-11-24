@@ -1,19 +1,8 @@
-"""Phase 3: Operational Threshold Tuning, Cost-Utility Curves & Tiered Triage.
+"""Retrospective cost-weighted severity thresholds for recorded NCDB collisions.
 
-Moves beyond the flat 80% validation recall heuristic by evaluating:
-  1. Cost-Utility & Vickers-Elkin Net Benefit curves across FN:FP cost ratios (5:1 to 100:1)
-     comparing M0 (Conditions Only) vs M2 (Full Road-User + Vehicle Typology, uncalibrated & recalibrated).
-  2. A 3-Tier Operational Triage Architecture (Tier 1 Critical Dispatch, Tier 2 Priority Response,
-     Tier 3 Systemic VRU/Corridor Screening) calibrated on 2017-2019 validation data and evaluated
-     out-of-time on 2020-2021 test data.
-  3. Context-specific operating curves for Non-Intersection Uncontrolled or Freight Scenario vs.
-     Urban Intersection & Vulnerable Road User (VRU) Traffic Calming.
-
-Retrospective Scope & Operational Boundary Note:
-  Subgroup analyses such as 'non_intersection_uncontrolled_or_freight' represent retrospective
-  research evaluation scenarios, NOT an operational dispatch protocol. Predictors like
-  post-crash roadway alignment (C_RALN), configuration (C_RCFG), and involved vehicle typologies
-  are ascertained post-investigation and are not proven to be available at emergency call intake.
+Thresholds use the 2017–2019 validation years and are evaluated on 2020–2021.
+M_intake uses time and five indicators reconstructed from completed NCDB records.
+These experiments have no real emergency call or dispatch outcomes.
 """
 from __future__ import annotations
 
@@ -149,9 +138,9 @@ def render_figures(
     )
 
     tier_Wait_colors = {
-        "Tier_1_Critical_Dispatch": ("#7f1d1d", "^", "Tier 1 Critical (10:1)"),
-        "Tier_2_Priority_Response": ("#d97706", "s", "Tier 2 Priority (25:1)"),
-        "Tier_3_Systemic_Watchlist": ("#2563eb", "o", "Tier 3 Watchlist (50:1)"),
+        "Tier_1_10_to_1": ("#7f1d1d", "^", "Tier 1 (10:1)"),
+        "Tier_2_25_to_1": ("#d97706", "s", "Tier 2 (25:1)"),
+        "Tier_3_50_to_1": ("#2563eb", "o", "Tier 3 (50:1)"),
     }
     for tid, (tcol, tmk, tlbl) in tier_Wait_colors.items():
         r = tiers_df[(tiers_df["split"] == "test_2020_2021") & (tiers_df["tier_id"] == tid)].iloc[0]
@@ -177,7 +166,7 @@ def render_figures(
     c_test = cost_df[cost_df["split"] == "test_2020_2021"]
     for m_name, m_lbl, m_col, ls in [
         ("M0_conditions_only", "M0 Conditions Only (Empirical Val Threshold)", "#6b7280", "--"),
-        ("M_intake_recal", "M_intake (Call Intake Recalibrated)", "#059669", ":"),
+        ("M_intake_recal", "M_intake (retrospective proxy, recalibrated)", "#059669", ":"),
         ("M2_full_typology", "M2 Full Typology (Uncalibrated)", "#2563eb", "-."),
         ("M2_full_typology_recal", "M2 Full Typology (2019 Intercept Recalibrated)", "#dc2626", "-"),
     ]:
@@ -200,7 +189,7 @@ def render_figures(
     axes[1].grid(alpha=0.25)
 
     fig.suptitle(
-        "Phase 3: Cost-Utility Decision Curves & 3-Tier Operational Triage Architecture",
+        "Retrospective severity threshold scenarios",
         fontsize=12,
         fontweight="bold",
     )
@@ -212,8 +201,8 @@ def render_figures(
     ctx_test = context_df[context_df["split"] == "test_2020_2021"].copy()
 
     for idx, (ctx_code, ctx_title) in enumerate([
-        ("non_intersection_uncontrolled_or_freight", "A. Non-Intersection Uncontrolled or Freight Scenario (Research)"),
-        ("urban_intersection_vru", "B. Urban Intersection & VRU Traffic Calming Context"),
+        ("non_intersection_uncontrolled_alignment_or_freight", "A. Non-intersection with no control, grade/curve or freight"),
+        ("intersection_or_vru", "B. Intersection or vulnerable road user"),
     ]):
         sub = ctx_test[ctx_test["context"] == ctx_code].sort_values("cost_ratio_fn_fp")
         ax = axes[idx]
@@ -242,19 +231,39 @@ def render_figures(
                     textcoords="offset points",
                     fontsize=7.8,
                 )
-        ax.set_xlabel("Share of Context Collisions Flagged / Dispatched (%)")
+        ax.set_xlabel("Share of subgroup collisions flagged (%)")
         ax.set_ylabel("Metric (%)")
         ax.set_title(ctx_title)
         ax.legend(fontsize=8.5, loc="center right")
         ax.grid(alpha=0.25)
 
     fig.suptitle(
-        "Phase 3: Context-Specific Operational Triage Curves (Test 2020–2021, M2 Full Typology)",
+        "Research thresholds by recorded subgroup (2020–2021, M2)",
         fontsize=12,
         fontweight="bold",
     )
     fig.savefig(figures_dir / "triage_context_operating_curves.png", dpi=180)
     plt.close(fig)
+
+
+def get_context_masks(d: pd.DataFrame) -> dict[str, np.ndarray]:
+    # Group labels describe NCDB fields. A collision may qualify for both groups.
+    non_intersection = (
+        d["C_RCFG"].eq("1")
+        & (
+            d["C_TRAF"].eq("18")
+            | d["C_RALN"].isin(["2", "3", "4", "5", "6"])
+            | d["has_heavy_freight"].eq(1)
+        )
+    ).to_numpy()
+    intersection_or_vru = (
+        d["C_RCFG"].isin(["2", "3"])
+        | d["has_vru"].eq(1)
+    ).to_numpy()
+    return {
+        "non_intersection_uncontrolled_alignment_or_freight": non_intersection,
+        "intersection_or_vru": intersection_or_vru,
+    }
 
 
 def run(root: Path | None = None) -> dict:
@@ -342,31 +351,31 @@ def run(root: Path | None = None) -> dict:
             "Same 80% recall constraint but using road-user + vehicle typologies",
         ),
         (
-            "Tier_1_Critical_Dispatch",
-            "Tier 1: Critical Trauma / Air-Ground Dispatch (10:1 Cost Ratio)",
+            "Tier_1_10_to_1",
+            "Tier 1 (10:1)",
             "M2_full_typology_recal",
             "p_M2_full_typology_recal",
             tau_tier1,
             10.0,
-            "Immediate trauma center pre-alert & air/ALS dispatch for highest lethality collisions",
+            "Retrospective threshold at a 10:1 assumed cost ratio",
         ),
         (
-            "Tier_2_Priority_Response",
-            "Tier 2: Priority Field Response & Traffic Control (25:1 Cost Ratio)",
+            "Tier_2_25_to_1",
+            "Tier 2 (25:1)",
             "M2_full_typology_recal",
             "p_M2_full_typology_recal",
             tau_tier2,
             25.0,
-            "Priority police/EMS dispatch & speed enforcement targeting high-severity corridors",
+            "Retrospective threshold at a 25:1 assumed cost ratio",
         ),
         (
-            "Tier_3_Systemic_Watchlist",
-            "Tier 3: Systemic Engineering & VRU Corridor Watchlist (50:1 Cost Ratio)",
+            "Tier_3_50_to_1",
+            "Tier 3 (50:1)",
             "M2_full_typology_recal",
             "p_M2_full_typology_recal",
             tau_tier3,
             50.0,
-            "Network screening for traffic calming, protected signal phases & road safety audits",
+            "Retrospective threshold at a 50:1 assumed cost ratio",
         ),
     ]
 
@@ -382,7 +391,7 @@ def run(root: Path | None = None) -> dict:
                 "tier_id": tid,
                 "tier_label": tlabel,
                 "model": mname,
-                "operational_use_case": use_case,
+                "research_scenario": use_case,
                 **m,
             })
 
@@ -454,9 +463,9 @@ def run(root: Path | None = None) -> dict:
 
     intake_vs_post_rows = []
     tiers_info = [
-        ("Tier_1_Critical_Dispatch", "Tier 1: Critical Triage (10:1)", 10.0, tau_tier1, tau_intake_tier1),
-        ("Tier_2_Priority_Response", "Tier 2: Priority Response (25:1)", 25.0, tau_tier2, tau_intake_tier2),
-        ("Tier_3_Systemic_Watchlist", "Tier 3: Systemic Watchlist (50:1)", 50.0, tau_tier3, tau_intake_tier3),
+        ("Tier_1_10_to_1", "Tier 1 (10:1)", 10.0, tau_tier1, tau_intake_tier1),
+        ("Tier_2_25_to_1", "Tier 2 (25:1)", 25.0, tau_tier2, tau_intake_tier2),
+        ("Tier_3_50_to_1", "Tier 3 (50:1)", 50.0, tau_tier3, tau_intake_tier3),
     ]
 
     for split_name, y_arr, p_m2_arr, p_in_arr, r_m2, r_if, r_it in [
@@ -551,35 +560,12 @@ def run(root: Path | None = None) -> dict:
     intake_vs_post_df = pd.DataFrame(intake_vs_post_rows)
     intake_vs_post_df.to_csv(tables_dir / "triage_intake_vs_post_comparison.csv", index=False)
 
-    # 3. Context-Specific Operating Curves:
-    #    Context A: Non-Intersection Uncontrolled or Freight Scenario (Retrospective Research Scenario)
-    #    Context B: Urban Intersection & Vulnerable Road User (VRU) Traffic Calming
-    # Note: Subgroup A is constructed from non-intersection (C_RCFG='1'), uncontrolled (C_TRAF='18'),
-    # roadway alignment (C_RALN), and freight typologies. This is a retrospective research scenario,
-    # NOT an operational dispatch protocol; these features are not proven to be available at emergency intake.
-    def get_context_masks(d: pd.DataFrame) -> dict[str, np.ndarray]:
-        non_intersection_freight_uncontrolled = (
-            d["C_RCFG"].eq("1")
-            & (
-                d["C_TRAF"].eq("18")
-                | d["C_RALN"].isin(["2", "3", "4", "5", "6"])
-                | d["has_heavy_freight"].eq(1)
-            )
-        ).to_numpy()
-        urban_vru = (
-            d["C_RCFG"].isin(["2", "3"])
-            | d["has_vru"].eq(1)
-        ).to_numpy()
-        return {
-            "non_intersection_uncontrolled_or_freight": non_intersection_freight_uncontrolled,
-            "urban_intersection_vru": urban_vru,
-        }
-
+    # Context-specific operating curves based on recorded NCDB codes.
     val_ctx = get_context_masks(val_df)
     test_ctx = get_context_masks(test_df)
 
     context_rows = []
-    for ctx_code in ["non_intersection_uncontrolled_or_freight", "urban_intersection_vru"]:
+    for ctx_code in ["non_intersection_uncontrolled_alignment_or_freight", "intersection_or_vru"]:
         vm = val_ctx[ctx_code]
         tm = test_ctx[ctx_code]
         for r in [5, 10, 15, 20, 25, 35, 50, 75]:
@@ -608,7 +594,7 @@ def run(root: Path | None = None) -> dict:
 
     manifest = {
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "phase": "Phase 3: Operational Threshold Tuning & Tiered Triage",
+        "phase": "Phase 3: Retrospective severity threshold scenarios",
         "test_2020_2021_tiered_summary": tiers_df[tiers_df["split"] == "test_2020_2021"].to_dict(orient="records"),
         "mutually_exclusive_bands_test_2020_2021": band_rows,
         "intake_vs_post_comparison": {

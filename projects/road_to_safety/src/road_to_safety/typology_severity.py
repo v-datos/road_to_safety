@@ -16,9 +16,12 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import csv
+import hashlib
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 import warnings
 
 import duckdb
@@ -41,7 +44,7 @@ from sklearn.metrics import (
 )
 from sklearn.preprocessing import OneHotEncoder
 
-from .explore import sha256
+from .audit_data import sha256
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,6 +84,10 @@ V_TYPE_FEATURES = [
     "heavy_freight_x_vru",
 ]
 
+FROZEN_SCORING_PATH = "data/derived/typology_severity/frozen_fixed_split_models.json"
+TYPOLOGY_PARQUET = "data/derived/typology_severity/collision_typologies.parquet"
+FROZEN_MODELS = ("M0_conditions_only", "M2_full_typology")
+
 TYPOLOGY_LABELS = {
     "has_pedestrian": "Pedestrian involved (P_USER=3 / V_TYPE=NN)",
     "has_bicyclist": "Bicyclist person record (P_USER=4)",
@@ -108,28 +115,51 @@ def _norm_code(val: object) -> str:
     return str(int(text)) if text.isdigit() else text
 
 
+def collision_typologies_query() -> str:
+    """Shared aggregation of normalized NCDB child rows for fitting and scoring."""
+    return """
+        SELECT C_YEAR, C_CASE,
+            CAST(COUNT(*) AS INTEGER) AS person_vehicle_rows,
+            CAST(COUNT(DISTINCT CASE
+                WHEN V_ID NOT IN ('', '0', '99', 'N', 'NN', 'U', 'UU', 'X', 'XX', 'Q', 'QQ')
+                THEN V_ID END) AS INTEGER) AS distinct_vehicles,
+            CAST(MAX(CASE WHEN P_USER = '1' THEN 1 ELSE 0 END) AS TINYINT) AS has_driver,
+            CAST(MAX(CASE WHEN P_USER = '2' THEN 1 ELSE 0 END) AS TINYINT) AS has_passenger,
+            CAST(MAX(CASE WHEN P_USER = '3' OR V_TYPE IN ('N', 'NN') OR V_ID = '99' THEN 1 ELSE 0 END) AS TINYINT) AS has_pedestrian,
+            CAST(MAX(CASE WHEN P_USER = '4' THEN 1 ELSE 0 END) AS TINYINT) AS has_bicyclist,
+            CAST(MAX(CASE WHEN P_USER = '5' THEN 1 ELSE 0 END) AS TINYINT) AS has_motorcyclist,
+            CAST(MAX(CASE WHEN P_USER IN ('', 'U', 'UU', 'X', 'XX', 'Q', 'QQ', 'N', 'NN') THEN 1 ELSE 0 END) AS TINYINT) AS has_unknown_user,
+            CAST(MAX(CASE WHEN V_TYPE = '1' THEN 1 ELSE 0 END) AS TINYINT) AS has_light_duty,
+            CAST(MAX(CASE WHEN V_TYPE IN ('5', '6') THEN 1 ELSE 0 END) AS TINYINT) AS has_light_truck_van,
+            CAST(MAX(CASE WHEN V_TYPE = '7' THEN 1 ELSE 0 END) AS TINYINT) AS has_heavy_truck,
+            CAST(MAX(CASE WHEN V_TYPE = '8' THEN 1 ELSE 0 END) AS TINYINT) AS has_road_tractor,
+            CAST(MAX(CASE WHEN V_TYPE IN ('9', '10', '11') THEN 1 ELSE 0 END) AS TINYINT) AS has_bus,
+            CAST(MAX(CASE WHEN V_TYPE = '14' THEN 1 ELSE 0 END) AS TINYINT) AS has_motorcycle_moped,
+            CAST(MAX(CASE WHEN V_TYPE = '17' THEN 1 ELSE 0 END) AS TINYINT) AS has_bicycle_vehicle,
+            CAST(MAX(CASE WHEN V_TYPE IN ('16', '18', '19', '20', '21', '22', '23') THEN 1 ELSE 0 END) AS TINYINT) AS has_special_offroad,
+            CAST(MAX(CASE WHEN V_TYPE IN ('', 'U', 'UU', 'X', 'XX', 'Q', 'QQ') THEN 1 ELSE 0 END) AS TINYINT) AS has_unknown_vehicle,
+            CAST(distinct_vehicles >= 2 AS TINYINT) AS multi_vehicle,
+            CAST(has_pedestrian = 1 OR has_bicyclist = 1 OR has_motorcyclist = 1
+                OR has_bicycle_vehicle = 1 OR has_motorcycle_moped = 1 AS TINYINT) AS has_vru,
+            CAST(has_heavy_truck = 1 OR has_road_tractor = 1 AS TINYINT) AS has_heavy_freight,
+            CAST(has_heavy_freight = 1 AND has_vru = 1 AS TINYINT) AS heavy_freight_x_vru
+        FROM raw_rows
+        GROUP BY C_YEAR, C_CASE
+    """
+
+
 def extract_typology_for_resource(task: tuple[str, dict, str]) -> dict:
     """Worker function: extract collision-level P_USER and V_TYPE flags for one annual NCDB file."""
     root_str, resource, out_dir_str = task
     root = Path(root_str)
     out_dir = Path(out_dir_str)
     source_path = root / resource["local_path"]
+    if sha256(source_path) != resource["sha256"]:
+        raise ValueError(f"Selected source changed: {resource['local_path']}")
     year_expected = str(resource["year"])
     source_id = resource["resource_id"]
 
     out_parquet = out_dir / f"{year_expected}_typology.parquet"
-    if out_parquet.exists():
-        con = duckdb.connect()
-        n_collisions = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{out_parquet.as_posix()}')").fetchone()[0])
-        con.close()
-        if n_collisions > 0:
-            return {
-                "year": int(year_expected),
-                "source_id": source_id,
-                "collisions": n_collisions,
-                "parquet": str(out_parquet),
-            }
-
     if source_path.suffix.lower() == ".csv":
         is_fr = "-fr" in source_path.name
         encoding = "cp1252" if is_fr else "utf-8-sig"
@@ -174,39 +204,15 @@ def extract_typology_for_resource(task: tuple[str, dict, str]) -> dict:
 
     con = duckdb.connect()
     con.register("raw_rows", df)
-    out_parquet = out_dir / f"{year_expected}_typology.parquet"
     query = f"""
     COPY (
-        SELECT
-            '{source_id}' AS source_id,
-            C_YEAR,
-            C_CASE,
-            CAST(COUNT(*) AS INTEGER) AS person_vehicle_rows,
-            CAST(COUNT(DISTINCT CASE
-                WHEN V_ID NOT IN ('', '0', '99', 'N', 'NN', 'U', 'UU', 'X', 'XX', 'Q', 'QQ')
-                THEN V_ID ELSE NULL END) AS INTEGER) AS distinct_vehicles,
-            CAST(MAX(CASE WHEN P_USER = '1' THEN 1 ELSE 0 END) AS TINYINT) AS has_driver,
-            CAST(MAX(CASE WHEN P_USER = '2' THEN 1 ELSE 0 END) AS TINYINT) AS has_passenger,
-            CAST(MAX(CASE WHEN P_USER = '3' OR V_TYPE IN ('N', 'NN') OR V_ID = '99' THEN 1 ELSE 0 END) AS TINYINT) AS has_pedestrian,
-            CAST(MAX(CASE WHEN P_USER = '4' THEN 1 ELSE 0 END) AS TINYINT) AS has_bicyclist,
-            CAST(MAX(CASE WHEN P_USER = '5' THEN 1 ELSE 0 END) AS TINYINT) AS has_motorcyclist,
-            CAST(MAX(CASE WHEN P_USER IN ('', 'U', 'UU', 'X', 'XX', 'Q', 'QQ', 'N', 'NN') THEN 1 ELSE 0 END) AS TINYINT) AS has_unknown_user,
-            CAST(MAX(CASE WHEN V_TYPE = '1' THEN 1 ELSE 0 END) AS TINYINT) AS has_light_duty,
-            CAST(MAX(CASE WHEN V_TYPE IN ('5', '6') THEN 1 ELSE 0 END) AS TINYINT) AS has_light_truck_van,
-            CAST(MAX(CASE WHEN V_TYPE = '7' THEN 1 ELSE 0 END) AS TINYINT) AS has_heavy_truck,
-            CAST(MAX(CASE WHEN V_TYPE = '8' THEN 1 ELSE 0 END) AS TINYINT) AS has_road_tractor,
-            CAST(MAX(CASE WHEN V_TYPE IN ('9', '10', '11') THEN 1 ELSE 0 END) AS TINYINT) AS has_bus,
-            CAST(MAX(CASE WHEN V_TYPE = '14' THEN 1 ELSE 0 END) AS TINYINT) AS has_motorcycle_moped,
-            CAST(MAX(CASE WHEN V_TYPE = '17' THEN 1 ELSE 0 END) AS TINYINT) AS has_bicycle_vehicle,
-            CAST(MAX(CASE WHEN V_TYPE IN ('16', '18', '19', '20', '21', '22', '23') THEN 1 ELSE 0 END) AS TINYINT) AS has_special_offroad,
-            CAST(MAX(CASE WHEN V_TYPE IN ('', 'U', 'UU', 'X', 'XX', 'Q', 'QQ') THEN 1 ELSE 0 END) AS TINYINT) AS has_unknown_vehicle
-        FROM raw_rows
-        GROUP BY C_YEAR, C_CASE
+        SELECT $source_id AS source_id, t.*
+        FROM ({collision_typologies_query()}) t
         ORDER BY TRY_CAST(C_CASE AS BIGINT)
-    ) TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
+    ) TO $destination (FORMAT PARQUET, COMPRESSION ZSTD)
     """
-    con.execute(query)
-    n_collisions = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{out_parquet.as_posix()}')").fetchone()[0])
+    con.execute(query, {"source_id": source_id, "destination": str(out_parquet)})
+    n_collisions = int(con.execute("SELECT COUNT(*) FROM read_parquet(?)", [str(out_parquet)]).fetchone()[0])
     con.close()
     return {
         "year": int(year_expected),
@@ -217,109 +223,62 @@ def extract_typology_for_resource(task: tuple[str, dict, str]) -> dict:
 
 
 def build_or_load_typology_parquet(root: Path, workers: int = 4, rebuild: bool = False) -> Path:
-    """Build or verify `data/derived/typology_severity/collision_typologies.parquet`."""
-    out_dir = root / "data/derived/typology_severity"
+    """Reconcile the selected annual typology extracts against the prepared events."""
+    target_parquet = root / TYPOLOGY_PARQUET
+    out_dir = target_parquet.parent
     out_dir.mkdir(parents=True, exist_ok=True)
-    target_parquet = out_dir / "collision_typologies.parquet"
     meta_path = out_dir / "extraction_manifest.json"
-
-    catalog = json.loads((root / "data/sources.json").read_text())
-    selected = [r for r in catalog["resources"] if r.get("selected") and r.get("year") is not None]
-    selected.sort(key=lambda r: int(r["year"]))
-
+    source_manifest = root / "data/sources.json"
+    base_parquet = root / "data/derived/collisions.parquet"
+    inputs = {
+        "source_manifest_sha256": sha256(source_manifest),
+        "canonical_parquet_sha256": sha256(base_parquet),
+        "aggregation_sql_sha256": hashlib.sha256(collision_typologies_query().encode()).hexdigest(),
+    }
     if target_parquet.exists() and meta_path.exists() and not rebuild:
         meta = json.loads(meta_path.read_text())
-        if meta.get("total_collisions") == 2949846:
+        if meta.get("inputs") == inputs and meta.get("parquet_sha256") == sha256(target_parquet):
             return target_parquet
 
-    tmp_dir = out_dir / "_tmp_years"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
+    catalog = json.loads(source_manifest.read_text())
+    selected = [r for r in catalog["resources"] if r.get("selected") and r.get("year") is not None]
     results = []
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(extract_typology_for_resource, (str(root), r, str(tmp_dir)))
-            for r in selected
-        ]
-        for fut in as_completed(futures):
-            res = fut.result()
-            results.append(res)
-            print(f"Extracted typology year {res['year']}: {res['collisions']:,} collisions", flush=True)
+    with TemporaryDirectory(prefix="typology-", dir=out_dir) as directory:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(extract_typology_for_resource, (str(root), r, directory)) for r in selected]
+            for future in as_completed(futures):
+                result = future.result()
+                results.append(result)
+                print(f"Extracted typology year {result['year']}: {result['collisions']:,} collisions", flush=True)
 
-    results.sort(key=lambda r: r["year"])
-    con = duckdb.connect()
-    glob_pattern = (tmp_dir / "*_typology.parquet").as_posix()
-    base_parquet = (root / "data/derived/collisions.parquet").as_posix()
-
-    # Join 1:1 with canonical collisions.parquet and derive interaction flags
-    con.execute(
-        f"""
-        COPY (
-            SELECT
-                c.source_id,
-                c.C_YEAR,
-                c.C_CASE,
-                c.is_fatal,
-                c.C_MNTH,
-                c.C_WDAY,
-                c.C_HOUR,
-                c.C_RCFG,
-                c.C_WTHR,
-                c.C_RSUR,
-                c.C_RALN,
-                c.C_TRAF,
-                t.person_vehicle_rows,
-                t.distinct_vehicles,
-                t.has_driver,
-                t.has_passenger,
-                t.has_pedestrian,
-                t.has_bicyclist,
-                t.has_motorcyclist,
-                t.has_unknown_user,
-                t.has_light_duty,
-                t.has_light_truck_van,
-                t.has_heavy_truck,
-                t.has_road_tractor,
-                t.has_bus,
-                t.has_motorcycle_moped,
-                t.has_bicycle_vehicle,
-                t.has_special_offroad,
-                t.has_unknown_vehicle,
-                CAST(CASE WHEN t.distinct_vehicles >= 2 THEN 1 ELSE 0 END AS TINYINT) AS multi_vehicle,
-                CAST(CASE WHEN (t.has_pedestrian = 1 OR t.has_bicyclist = 1 OR t.has_motorcyclist = 1
-                                OR t.has_bicycle_vehicle = 1 OR t.has_motorcycle_moped = 1)
-                          THEN 1 ELSE 0 END AS TINYINT) AS has_vru,
-                CAST(CASE WHEN (t.has_heavy_truck = 1 OR t.has_road_tractor = 1)
-                          THEN 1 ELSE 0 END AS TINYINT) AS has_heavy_freight,
-                CAST(CASE WHEN (t.has_heavy_truck = 1 OR t.has_road_tractor = 1)
-                           AND (t.has_pedestrian = 1 OR t.has_bicyclist = 1 OR t.has_motorcyclist = 1
-                                OR t.has_bicycle_vehicle = 1 OR t.has_motorcycle_moped = 1)
-                          THEN 1 ELSE 0 END AS TINYINT) AS heavy_freight_x_vru
-            FROM read_parquet('{base_parquet}') c
-            INNER JOIN read_parquet('{glob_pattern}') t
-                ON c.source_id = t.source_id
-               AND c.C_YEAR = t.C_YEAR
-               AND c.C_CASE = t.C_CASE
-            ORDER BY CAST(c.C_YEAR AS INTEGER), c.source_id, TRY_CAST(c.C_CASE AS BIGINT)
-        ) TO '{target_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
-        """
-    )
-    total_n, fatal_n = con.execute(
-        f"SELECT COUNT(*), SUM(CAST(is_fatal AS BIGINT)) FROM read_parquet('{target_parquet.as_posix()}')"
-    ).fetchone()
-    con.close()
-
-    for p in tmp_dir.glob("*.parquet"):
-        p.unlink()
-    tmp_dir.rmdir()
-
-    if int(total_n) != 2949846 or int(fatal_n) != 47793:
-        raise ValueError(f"Reconciliation failure: got {total_n} collisions and {fatal_n} fatals")
+        staged = Path(directory) / "combined.parquet"
+        with duckdb.connect() as con:
+            con.execute("""
+                COPY (
+                    SELECT c.source_id, c.C_YEAR, c.C_CASE, c.is_fatal,
+                           c.C_MNTH, c.C_WDAY, c.C_HOUR, c.C_RCFG, c.C_WTHR, c.C_RSUR, c.C_RALN, c.C_TRAF,
+                           t.* EXCLUDE (source_id, C_YEAR, C_CASE)
+                    FROM read_parquet($base) c
+                    INNER JOIN read_parquet($typologies) t USING (source_id, C_YEAR, C_CASE)
+                    ORDER BY CAST(c.C_YEAR AS INTEGER), c.source_id, TRY_CAST(c.C_CASE AS BIGINT)
+                ) TO $staged (FORMAT PARQUET, COMPRESSION ZSTD)
+                """, {"base": str(base_parquet), "typologies": str(Path(directory) / "*_typology.parquet"),
+                      "staged": str(staged)})
+            total_n, fatal_n, keys = con.execute("""
+                SELECT count(*), sum(is_fatal::BIGINT), count(DISTINCT (source_id, C_YEAR, C_CASE))
+                FROM read_parquet(?)
+                """, [str(staged)]).fetchone()
+        if (total_n, fatal_n, keys) != (2949846, 47793, 2949846):
+            raise ValueError(f"Reconciliation failure: {total_n} collisions, {fatal_n} fatal, {keys} distinct keys")
+        staged.replace(target_parquet)
 
     meta = {
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "total_collisions": int(total_n),
-        "fatal_collisions": int(fatal_n),
-        "years": results,
+        "total_collisions": total_n,
+        "fatal_collisions": fatal_n,
+        "inputs": inputs,
+        "years": [{k: v for k, v in row.items() if k != "parquet"}
+                  for row in sorted(results, key=lambda row: row["year"])],
         "parquet_sha256": sha256(target_parquet),
     }
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
@@ -389,7 +348,7 @@ def compute_rolling_calibration_step(
     """
     train_mask = year <= train_cutoff
     cal_mask = year == cal_year
-    if np.any(train_mask & cal_mask):
+    if train_cutoff >= cal_year:
         raise ValueError(
             f"Training and calibration sets must be strictly disjoint! "
             f"train_cutoff={train_cutoff} overlaps with cal_year={cal_year}"
@@ -421,6 +380,46 @@ def compute_rolling_calibration_step(
         delta = fitted_deltas[cache_key]
 
     return clf, delta
+
+
+def read_rolling_cache(table: Path, receipt: Path, inputs: dict) -> pd.DataFrame | None:
+    """Accept only fold outputs bound to this dataset, protocol and implementation."""
+    try:
+        saved = json.loads(receipt.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    if saved.get("inputs") == inputs and table.is_file() and saved.get("table_sha256") == sha256(table):
+        return pd.read_csv(table)
+    return None
+
+
+def freeze_coefficients(clf, encoder, categorical, binary, delta: float) -> dict:
+    """Export all coefficients with their exact feature and category labels."""
+    coefficients = iter(clf.coef_[0])
+    return {
+        "intercept": float(clf.intercept_[0]),
+        "calibration_delta": delta,
+        "categorical": {
+            feature: {
+                str(code): 0.0 if i == drop else float(next(coefficients))
+                for i, code in enumerate(categories)
+            }
+            for feature, categories, drop in zip(categorical, encoder.categories_, encoder.drop_idx_, strict=True)
+        },
+        "binary": {feature: float(next(coefficients)) for feature in binary},
+    }
+
+
+def frozen_logits(frame: pd.DataFrame, model: dict) -> np.ndarray:
+    logits = np.full(len(frame), model["intercept"], dtype=float)
+    for feature, coefficients in model["categorical"].items():
+        weights = frame[feature].map(coefficients)
+        if weights.isna().any():
+            raise ValueError(f"Unsupported scoring codes for {feature}")
+        logits += weights.to_numpy(dtype=float)
+    for feature, coefficient in model["binary"].items():
+        logits += frame[feature].to_numpy(dtype=float) * coefficient
+    return logits
 
 
 def render_figures(
@@ -542,10 +541,16 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
 
     typology_parquet = build_or_load_typology_parquet(root, workers=workers, rebuild=rebuild)
 
-    protocol = json.loads((root / "data/reference/severity_protocol.json").read_text())
+    protocol_path = root / "data/reference/severity_protocol.json"
+    protocol = json.loads(protocol_path.read_text())
     cond_features = protocol["features"]
     domains = protocol["categorical_domains"]
     references = protocol["reference_levels"]
+    input_hashes = {
+        "typology_parquet_sha256": sha256(typology_parquet),
+        "severity_protocol_sha256": sha256(protocol_path),
+        "typology_code_sha256": sha256(Path(__file__)),
+    }
 
     con = duckdb.connect()
     df = con.execute(f"SELECT * FROM read_parquet('{typology_parquet.as_posix()}')").df()
@@ -592,16 +597,12 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
     # AND fit on 1999-2018 (cal 2019) / 1999-2019 to score 2020-2021.
     summary_rows = []
 
-    # 1. Rolling year-by-year evaluation (train <= min(t-1, 2019) so 2020 & 2021 use pre-pandemic <=2019 model)
+    # Rolling evaluation freezes calibration at 2019 and trains through 2018 for both test years.
     rolling_csv = tables_dir / "typology_rolling_folds.csv"
-    if rolling_csv.exists() and not rebuild:
-        fold_df = pd.read_csv(rolling_csv)
-        missing_models = [m for m in model_matrices.keys() if m not in fold_df["model"].unique()]
-    else:
-        fold_df = pd.DataFrame()
-        missing_models = list(model_matrices.keys())
+    rolling_receipt = out_dir / "rolling_folds_receipt.json"
+    fold_df = None if rebuild else read_rolling_cache(rolling_csv, rolling_receipt, input_hashes)
 
-    if missing_models:
+    if fold_df is None:
         fitted_pre_pandemic_models = {}
         fitted_pre_pandemic_cal_delta = {}
 
@@ -610,8 +611,7 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
             train_cutoff = cal_year - 1
             eval_mask = year == t
 
-            for model_name in missing_models:
-                X_mat = model_matrices[model_name]
+            for model_name, X_mat in model_matrices.items():
                 clf, delta = compute_rolling_calibration_step(
                     model_name=model_name,
                     X_mat=X_mat,
@@ -648,9 +648,11 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
                     **m_recal,
                 })
 
-        new_fold_df = pd.DataFrame(fold_rows)
-        fold_df = pd.concat([fold_df, new_fold_df], ignore_index=True) if not fold_df.empty else new_fold_df
+        fold_df = pd.DataFrame(fold_rows)
         fold_df.to_csv(rolling_csv, index=False)
+        rolling_receipt.write_text(json.dumps({
+            "inputs": input_hashes, "table_sha256": sha256(rolling_csv),
+        }, indent=2) + "\n")
 
     # 2. Canonical Split Benchmark: Train 1999-2016, Validation 2017-2019, Test 2020-2021
     # Plus Full Pre-Pandemic Fit (1999-2019) scored on 2020-2021
@@ -672,6 +674,7 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
     eval_pred_df = eval_pred_df.loc[:, ~eval_pred_df.columns.duplicated()].copy()
     eval_pred_df["split"] = np.where(eval_pred_df["C_YEAR"].astype(int) <= 2019, "validation", "test")
 
+    frozen_models = {}
     for model_name, X_mat in model_matrices.items():
         clf_16 = LogisticRegression(
             C=1.0, penalty="l2", solver="lbfgs", max_iter=300, tol=1e-4, random_state=2026
@@ -682,13 +685,20 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
 
         logits_eval = clf_16.decision_function(X_mat[eval_17_21])
         p_eval = expit(logits_eval)
-        # Fit intercept recalibration on validation (2017-2019) and more recent 2019 year
+        # Fit the fixed-split intercept shift on 2019 only.
         val_sub_mask = (year[eval_17_21] == 2019)
         delta_2019 = fit_intercept_shift(logits_eval[val_sub_mask], y[eval_17_21][val_sub_mask])
         p_eval_recal = expit(logits_eval + delta_2019)
 
         eval_pred_df[f"p_{model_name}"] = p_eval
         eval_pred_df[f"p_{model_name}_recal"] = p_eval_recal
+
+        if model_name in FROZEN_MODELS:
+            binary = P_USER_FEATURES + V_TYPE_FEATURES if model_name == "M2_full_typology" else []
+            frozen = freeze_coefficients(clf_16, encoder, cond_features, binary, delta_2019)
+            exported_logits = frozen_logits(df.loc[eval_17_21, cond_features + binary], frozen)
+            np.testing.assert_allclose(exported_logits, logits_eval, atol=1e-12, rtol=0)
+            frozen_models[model_name] = frozen
 
         for split_name, mask in [
             ("train_1999_2016", train_16),
@@ -802,11 +812,21 @@ def run(root: Path | None = None, workers: int = 4, rebuild: bool = False) -> di
     test_m1 = summary_df[(summary_df["split"] == "test_2020_2021_uncal") & (summary_df["model"] == "M1_plus_p_user")].iloc[0]
     test_m2 = summary_df[(summary_df["split"] == "test_2020_2021_uncal") & (summary_df["model"] == "M2_full_typology")].iloc[0]
 
+    frozen_path = root / FROZEN_SCORING_PATH
+    frozen_path.write_text(json.dumps({
+        "version": 1,
+        "training_years": [1999, 2016],
+        "calibration_year": 2019,
+        "drift_reference_years": [2017, 2018],
+        "inputs": input_hashes,
+        "models": frozen_models,
+    }, indent=2, allow_nan=False) + "\n")
     manifest = {
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "phase": "Phase 2: Incorporate Road-User (P_USER) & Vehicle (V_TYPE) Typologies",
         "total_collisions": int(len(df)),
         "fatal_collisions": int(y.sum()),
+        "frozen_scoring_sha256": sha256(frozen_path),
         "test_2020_2021_comparison": {
             "M0_conditions_only": {
                 "roc_auc": round(float(test_m0["roc_auc"]), 4),

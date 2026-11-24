@@ -66,7 +66,9 @@ MAIN_ROAD_CLASSES = [
 LAT0_RAD = np.deg2rad(43.70)
 M_PER_DEG_LAT = 111132.92 - 559.82 * np.cos(2.0 * LAT0_RAD) + 1.175 * np.cos(4.0 * LAT0_RAD)
 M_PER_DEG_LON = 111412.84 * np.cos(LAT0_RAD) - 93.5 * np.cos(3.0 * LAT0_RAD)
-STUDY_YEARS = 18.0  # 2006..2023 inclusive
+STUDY_START, STUDY_END = 2006, 2023
+STUDY_YEARS = range(STUDY_START, STUDY_END + 1)
+STUDY_DAYS = (datetime(STUDY_END + 1, 1, 1) - datetime(STUDY_START, 1, 1)).days
 
 
 def sha256(path: Path) -> str:
@@ -300,20 +302,33 @@ def snap_collisions_to_segments(
     return out
 
 
+def valid_traffic_counts(svc_df: pd.DataFrame) -> pd.DataFrame:
+    df = svc_df.assign(
+        duration_h=pd.to_numeric(svc_df["count_duration"], errors="coerce"),
+        daily_vol=pd.to_numeric(svc_df["avg_daily_vol"], errors="coerce"),
+        year=pd.to_datetime(svc_df["count_date_start"], errors="coerce").dt.year,
+        end_year=pd.to_datetime(svc_df["count_date_end"], errors="coerce").dt.year,
+    )
+    valid = df[df["daily_vol"].gt(0) & df["duration_h"].ge(24) & df["year"].notna()].copy()
+    if valid["count_id"].duplicated().any():
+        raise ValueError("Duplicate traffic count IDs")
+    return valid
+
+
+def counts_in_collision_window(counts: pd.DataFrame) -> pd.DataFrame:
+    return counts[counts["year"].between(STUDY_START, STUDY_END)
+                  & counts["end_year"].between(STUDY_START, STUDY_END)]
+
+
 def aggregate_exposure_studies(svc_df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate Toronto short-term traffic volume studies to unique Centreline road segments."""
-    df = svc_df.copy()
-    df["duration_h"] = pd.to_numeric(df["count_duration"], errors="coerce")
-    df["daily_vol"] = pd.to_numeric(df["avg_daily_vol"], errors="coerce")
+    df = valid_traffic_counts(svc_df)
     df["wkdy_vol"] = pd.to_numeric(df["avg_weekday_daily_vol"], errors="coerce")
     df["wknd_vol"] = pd.to_numeric(df["avg_weekend_daily_vol"], errors="coerce")
     df["speed"] = pd.to_numeric(df["avg_speed"], errors="coerce")
     df["speed_85"] = pd.to_numeric(df["avg_85th_percentile_speed"], errors="coerce")
     df["heavy_pct"] = pd.to_numeric(df["avg_heavy_pct"], errors="coerce")
-    df["year"] = pd.to_datetime(df["count_date_start"], errors="coerce").dt.year
-
-    valid = df[df["daily_vol"].gt(0) & df["duration_h"].ge(24)].copy()
-    grouped = valid.groupby("centreline_id", sort=False).agg(
+    grouped = df.groupby("centreline_id", sort=False).agg(
         count_studies=("count_id", "size"),
         min_study_year=("year", "min"),
         max_study_year=("year", "max"),
@@ -335,18 +350,14 @@ def audit_exposure_studies(svc_df: pd.DataFrame, tables_dir: Path | None = None)
     single-year vs multi-year counts, and median duration under FHWA Traffic
     Monitoring Guide caveats.
     """
-    df = svc_df.copy()
-    df["duration_h"] = pd.to_numeric(df["count_duration"], errors="coerce")
-    df["daily_vol"] = pd.to_numeric(df["avg_daily_vol"], errors="coerce")
-    df["year"] = pd.to_datetime(df["count_date_start"], errors="coerce").dt.year
-
-    valid = df[df["daily_vol"].gt(0) & df["duration_h"].ge(24)].copy()
+    valid = valid_traffic_counts(svc_df)
 
     study_year_min = int(valid["year"].min())
     study_year_max = int(valid["year"].max())
     total_valid_studies = int(len(valid))
     studies_post_2023 = int((valid["year"] > 2023).sum())
-    studies_window_2006_2023 = int(valid["year"].between(2006, 2023).sum())
+    in_window = counts_in_collision_window(valid)
+    studies_window_2006_2023 = len(in_window)
     studies_pre_2006 = int((valid["year"] < 2006).sum())
 
     seg_stats = valid.groupby("centreline_id", sort=False)["year"].agg(
@@ -374,6 +385,8 @@ def audit_exposure_studies(svc_df: pd.DataFrame, tables_dir: Path | None = None)
         {"metric": "segments_with_single_year_count", "value": segs_single_year, "notes": f"Segments with traffic counts observed in only 1 calendar year ({segs_single_year / total_monitored_segments * 100:.1f}%)"},
         {"metric": "segments_with_multi_year_counts", "value": segs_multi_year, "notes": f"Segments with traffic counts observed in >= 2 distinct calendar years ({segs_multi_year / total_monitored_segments * 100:.1f}%)"},
         {"metric": "median_study_duration_hours", "value": median_duration_h, "notes": "Median duration of short-term count studies (typically 72h / 3 days)"},
+        {"metric": "window_segments", "value": in_window["centreline_id"].nunique(), "notes": "Segments with a count beginning and ending in 2006–2023"},
+        {"metric": "window_cross_year_studies", "value": int(in_window["year"].ne(in_window["end_year"]).sum()), "notes": "Excluded from the same-year sensitivity"},
         {"metric": "exposure_screening_proxy_caveat", "value": "AADT-proxy exposure screening estimate", "notes": "FHWA TMG caveat: short-duration 72h counts without seasonal adjustment factors; screening proxy only"},
     ]
     audit_df = pd.DataFrame(rows)
@@ -391,33 +404,28 @@ def analyze_exposure_ranking_sensitivity(
     """Compare corridor rankings and EB priority ranks under 3 exposure specifications.
 
     Specifications evaluated:
-        a) Primary: all valid short-duration studies extrapolated as AADT proxy
+        a) All dates: all valid short-duration studies extrapolated as a comparison
         b) Collision-window constrained: only traffic studies within 2006-2023
-        c) Multi-year verified: segments with counts in >= 2 distinct calendar years
+        c) Multi-year coverage: in-window segments with counts in >= 2 different start years
 
     Computes Spearman rank correlations between primary and constrained rankings.
     """
-    df = svc_raw.copy()
-    df["duration_h"] = pd.to_numeric(df["count_duration"], errors="coerce")
-    df["daily_vol"] = pd.to_numeric(df["avg_daily_vol"], errors="coerce")
-    df["year"] = pd.to_datetime(df["count_date_start"], errors="coerce").dt.year
-
-    valid_all = df[df["daily_vol"].gt(0) & df["duration_h"].ge(24)].copy()
+    valid_all = valid_traffic_counts(svc_raw)
 
     # Spec B: studies strictly within 2006-2023
-    valid_window = valid_all[valid_all["year"].between(2006, 2023)].copy()
+    valid_window = counts_in_collision_window(valid_all)
 
     # Spec C: studies on segments with counts in >= 2 distinct calendar years
-    seg_years = valid_all.groupby("centreline_id", sort=False)["year"].nunique()
+    seg_years = valid_window.groupby("centreline_id", sort=False)["year"].nunique()
     multi_year_cids = set(seg_years[seg_years >= 2].index)
-    valid_multi = valid_all[valid_all["centreline_id"].isin(multi_year_cids)].copy()
+    valid_multi = valid_window[valid_window["centreline_id"].isin(multi_year_cids)].copy()
 
     def _summarize_spec(valid_sub: pd.DataFrame):
         exp_seg = aggregate_exposure_studies(valid_sub).rename(columns={"centreline_id": "CENTRELINE_ID"})
         m = roads_base.merge(exp_seg, on="CENTRELINE_ID", how="left")
         m["has_aadt"] = m["aadt"].notna() & m["aadt"].gt(0)
         m["annual_vkt"] = np.where(m["has_aadt"], m["aadt"] * 365.25 * m["length_km"], np.nan)
-        m["exposure_100m_vkt"] = np.where(m["has_aadt"], (m["annual_vkt"] * STUDY_YEARS) / 1e8, np.nan)
+        m["exposure_100m_vkt"] = m["aadt"] * m["length_km"] * STUDY_DAYS / 1e8
 
         modeled, _, _ = fit_poisson_and_nb2_spf(m)
         m = m.merge(modeled[["CENTRELINE_ID", "eb_expected_crashes"]], on="CENTRELINE_ID", how="left")
@@ -499,7 +507,7 @@ def analyze_exposure_ranking_sensitivity(
             "rank_obs": "window_constrained_observed_rank",
         }),
         on="corridor_name",
-        how="left",
+        how="outer",
     )
 
     sensitivity_df = sensitivity_df.merge(
@@ -516,16 +524,17 @@ def analyze_exposure_ranking_sensitivity(
             "rank_obs": "multi_year_observed_rank",
         }),
         on="corridor_name",
-        how="left",
+        how="outer",
     )
 
-    sensitivity_df["spearman_rho_eb_primary_vs_window_constrained"] = round(float(rho_eb_ab), 4)
-    sensitivity_df["spearman_rho_obs_primary_vs_window_constrained"] = round(float(rho_obs_ab), 4)
-    sensitivity_df["spearman_rho_eb_primary_vs_multi_year"] = round(float(rho_eb_ac), 4)
-    sensitivity_df["spearman_rho_obs_primary_vs_multi_year"] = round(float(rho_obs_ac), 4)
+    sensitivity_df = sensitivity_df.rename(columns=lambda c: c.replace("primary_", "all_dates_"))
+    sensitivity_df["spearman_rho_eb_all_dates_vs_window_constrained"] = round(float(rho_eb_ab), 4)
+    sensitivity_df["spearman_rho_obs_all_dates_vs_window_constrained"] = round(float(rho_obs_ab), 4)
+    sensitivity_df["spearman_rho_eb_all_dates_vs_multi_year"] = round(float(rho_eb_ac), 4)
+    sensitivity_df["spearman_rho_obs_all_dates_vs_multi_year"] = round(float(rho_obs_ac), 4)
 
     sensitivity_df = sensitivity_df.sort_values(
-        ["primary_eb_rank", "corridor_name"], ascending=[True, True]
+        ["all_dates_eb_rank", "corridor_name"], ascending=[True, True]
     ).reset_index(drop=True)
 
     if tables_dir is not None:
@@ -533,17 +542,86 @@ def analyze_exposure_ranking_sensitivity(
         sensitivity_df.to_csv(tables_dir / "corridor_ranking_sensitivity.csv", index=False)
 
     summary = {
-        "primary_qualifying_corridors": int(len(corr_a)),
+        "all_dates_qualifying_corridors": int(len(corr_a)),
         "window_constrained_qualifying_corridors": int(len(corr_b)),
         "multi_year_qualifying_corridors": int(len(corr_c)),
-        "common_corridors_primary_vs_window": int(len(ab)),
-        "common_corridors_primary_vs_multi_year": int(len(ac)),
-        "spearman_rho_eb_primary_vs_window_constrained": round(float(rho_eb_ab), 4),
-        "spearman_rho_obs_primary_vs_window_constrained": round(float(rho_obs_ab), 4),
-        "spearman_rho_eb_primary_vs_multi_year": round(float(rho_eb_ac), 4),
-        "spearman_rho_obs_primary_vs_multi_year": round(float(rho_obs_ac), 4),
+        "common_corridors_all_dates_vs_window": int(len(ab)),
+        "common_corridors_all_dates_vs_multi_year": int(len(ac)),
+        "spearman_rho_eb_all_dates_vs_window_constrained": round(float(rho_eb_ab), 4),
+        "spearman_rho_obs_all_dates_vs_window_constrained": round(float(rho_obs_ab), 4),
+        "spearman_rho_eb_all_dates_vs_multi_year": round(float(rho_eb_ac), 4),
+        "spearman_rho_obs_all_dates_vs_multi_year": round(float(rho_obs_ac), 4),
     }
     return sensitivity_df, summary
+
+
+def build_segment_year_audit(roads: pd.DataFrame, snapped: pd.DataFrame, counts: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Use the same segment and year for collision counts and traffic proxies."""
+    counts = counts_in_collision_window(counts)
+    annual = counts[counts["year"].eq(counts["end_year"])].groupby(["centreline_id", "year"]).agg(
+        count_studies=("count_id", "size"),
+        daily_count_mean=("daily_vol", "mean"),
+        daily_count_median=("daily_vol", "median"),
+    ).reset_index().rename(columns={"centreline_id": "CENTRELINE_ID"})
+    annual["year"] = annual["year"].astype(int)
+    annual = annual.merge(roads[["CENTRELINE_ID", "length_km", "LINEAR_NAME_FULL", "FEATURE_CODE_DESC"]],
+                          on="CENTRELINE_ID", how="inner", validate="many_to_one")
+    matched = snapped[snapped["year"].isin(STUDY_YEARS) & snapped["matched_centreline_id"].notna()]
+    events = matched.groupby(["matched_centreline_id", "year"]).agg(
+        ksi_crashes=("collision_id", "size"),
+        cyclist_ksi_crashes=("has_cyclist", "sum"),
+    ).reset_index().rename(columns={"matched_centreline_id": "CENTRELINE_ID"})
+    annual = annual.merge(events, on=["CENTRELINE_ID", "year"], how="left", validate="one_to_one")
+    crash_cols = ["ksi_crashes", "cyclist_ksi_crashes"]
+    annual[crash_cols] = annual[crash_cols].fillna(0).astype(int)
+    days = annual["year"].map({year: (datetime(year + 1, 1, 1) - datetime(year, 1, 1)).days
+                               for year in STUDY_YEARS})
+    for statistic in ("mean", "median"):
+        annual[f"proxy_100m_vkt_{statistic}"] = annual[f"daily_count_{statistic}"] * days * annual["length_km"] / 1e8
+    coverage = annual.groupby("year").agg(
+        segments_with_counts=("CENTRELINE_ID", "size"),
+        km_with_counts=("length_km", "sum"),
+        count_studies=("count_studies", "sum"),
+        ksi_on_same_year_segments=("ksi_crashes", "sum"),
+        cyclist_ksi_on_same_year_segments=("cyclist_ksi_crashes", "sum"),
+        proxy_100m_vkt_mean=("proxy_100m_vkt_mean", "sum"),
+        proxy_100m_vkt_median=("proxy_100m_vkt_median", "sum"),
+    ).reindex(STUDY_YEARS, fill_value=0)
+    coverage["snapshot_segments_without_counts"] = len(roads) - coverage["segments_with_counts"]
+    total = events.groupby("year")[crash_cols].sum().reindex(STUDY_YEARS, fill_value=0)
+    coverage["snapped_ksi"] = total["ksi_crashes"]
+    coverage["snapped_cyclist_ksi"] = total["cyclist_ksi_crashes"]
+    return annual.sort_values(["year", "CENTRELINE_ID"]), coverage.reset_index()
+
+
+def compare_matched_year_corridors(segments: pd.DataFrame, annual: pd.DataFrame) -> pd.DataFrame:
+    """Compare observed crash rankings under the pooled, same-year mean and median proxies."""
+    groups = ["LINEAR_NAME_FULL", "FEATURE_CODE_DESC"]
+    scenarios = [
+        ("pooled_in_window_counts", segments, "exposure_100m_vkt"),
+        ("matched_year_mean", annual, "proxy_100m_vkt_mean"),
+        ("matched_year_median", annual, "proxy_100m_vkt_median"),
+    ]
+    rows = []
+    for scenario, data, exposure in scenarios:
+        data = data[data[exposure].gt(0) & data["LINEAR_NAME_FULL"].ne("")]
+        length = data.drop_duplicates("CENTRELINE_ID").groupby(groups)["length_km"].sum()
+        summary = data.groupby(groups).agg(
+            segments=("CENTRELINE_ID", "nunique"),
+            proxy_100m_vkt=(exposure, "sum"),
+            ksi_crashes=("ksi_crashes", "sum"),
+            cyclist_ksi_crashes=("cyclist_ksi_crashes", "sum"),
+        ).join(length).reset_index()
+        summary = summary[summary["length_km"].ge(2.0) & summary["proxy_100m_vkt"].ge(0.5)].copy()
+        summary["scenario"] = scenario
+        for cohort in ("ksi", "cyclist_ksi"):
+            count, rate = f"{cohort}_crashes", f"{cohort}_per_100m_proxy_vkt"
+            summary[rate] = summary[count] / summary["proxy_100m_vkt"]
+            eligible = summary if cohort == "ksi" else summary[summary[count].ge(3)]
+            ranked = eligible.sort_values([rate, count, *groups], ascending=[False, False, True, True])
+            summary[f"{cohort}_rank"] = pd.Series(range(1, len(ranked) + 1), index=ranked.index, dtype="Int64")
+        rows.append(summary.sort_values("ksi_rank"))
+    return pd.concat(rows, ignore_index=True)
 
 
 def fit_poisson_and_nb2_spf(seg_df: pd.DataFrame):
@@ -699,24 +777,24 @@ def render_figures(class_df: pd.DataFrame, top_corridors: pd.DataFrame, modeled_
 
     ax = axes[0]
     y_pos = np.arange(len(plot_cls))
-    ax.barh(y_pos - 0.18, plot_cls["ksi_per_100m_vkt"], height=0.35, color="#146f64", label="KSI Crashes / 100M VKT")
-    ax.barh(y_pos + 0.18, plot_cls["fatal_per_100m_vkt"], height=0.35, color="#b14a2e", label="Fatal Crashes / 100M VKT")
+    ax.barh(y_pos - 0.18, plot_cls["ksi_per_100m_vkt"], height=0.35, color="#146f64", label="KSI collisions")
+    ax.barh(y_pos + 0.18, plot_cls["fatal_per_100m_vkt"], height=0.35, color="#b14a2e", label="Fatal collisions")
     ax.set_yticks(y_pos)
     ax.set_yticklabels(plot_cls["road_class"])
-    ax.set_xlabel("Crash Rate per 100 Million VKT (2006–2023)")
-    ax.set_title("A. Exposure-Adjusted Crash Rates by Road Class")
+    ax.set_xlabel("Collisions per 100 million motor-vehicle km (proxy)")
+    ax.set_title("A. Screening estimates by road class (2006–2023)")
     ax.grid(axis="x", linestyle="--", alpha=0.4)
     ax.legend(loc="lower right", frameon=True)
 
     ax2 = axes[1]
     top12 = top_corridors.head(12).iloc[::-1]
     y2 = np.arange(len(top12))
-    ax2.barh(y2 - 0.18, top12["observed_ksi_per_100m_vkt"], height=0.35, color="#879e96", label="Observed KSI / 100M VKT")
-    ax2.barh(y2 + 0.18, top12["eb_ksi_per_100m_vkt"], height=0.35, color="#153a38", label="EB-Smoothed KSI / 100M VKT")
+    ax2.barh(y2 - 0.18, top12["observed_ksi_per_100m_vkt"], height=0.35, color="#879e96", label="Observed KSI count")
+    ax2.barh(y2 + 0.18, top12["eb_ksi_per_100m_vkt"], height=0.35, color="#153a38", label="Empirical Bayes estimate")
     ax2.set_yticks(y2)
     ax2.set_yticklabels(top12["corridor_name"], fontsize=8.5)
-    ax2.set_xlabel("KSI Crashes per 100 Million VKT")
-    ax2.set_title("B. Top High-Risk Major Corridors (Empirical Bayes Ranked)")
+    ax2.set_xlabel("KSI collisions per 100 million motor-vehicle km (proxy)")
+    ax2.set_title("B. Corridor screening ranks (Empirical Bayes)")
     ax2.grid(axis="x", linestyle="--", alpha=0.4)
     ax2.legend(loc="lower right", frameon=True)
 
@@ -745,7 +823,7 @@ def render_figures(class_df: pd.DataFrame, top_corridors: pd.DataFrame, modeled_
             ax.plot(grp["mean_aadt"], grp["pred_crashes"] / grp["total_km"], "-o", color=color, label=f"{rclass} (NB2 SPF)")
             ax.scatter(grp["mean_aadt"], grp["obs_crashes"] / grp["total_km"], color=color, alpha=0.55, marker="x")
     ax.set_xscale("log")
-    ax.set_xlabel("Average Annual Daily Traffic (AADT, vehicles/day, log scale)")
+    ax.set_xlabel("Mean short-count volume (vehicles/day, log scale)")
     ax.set_ylabel("KSI Crashes per km (2006–2023)")
     ax.set_title("A. Negative Binomial Safety Performance Function (SPF)")
     ax.grid(True, linestyle="--", alpha=0.4)
@@ -765,8 +843,8 @@ def render_figures(class_df: pd.DataFrame, top_corridors: pd.DataFrame, modeled_
     ax2.plot([0, max_v], [0, max_v], "r--", lw=1.2, label="1:1 Unsmoothed Line")
     ax2.set_xlim(0, max_v)
     ax2.set_ylim(0, max_v)
-    ax2.set_xlabel("Raw Observed KSI Rate (per 100M VKT)")
-    ax2.set_ylabel("Empirical Bayes (EB) Smoothed KSI Rate (per 100M VKT)")
+    ax2.set_xlabel("Observed KSI collisions per 100M VKT (proxy)")
+    ax2.set_ylabel("EB-smoothed KSI collisions per 100M VKT (proxy)")
     ax2.set_title("B. Empirical Bayes Shrinkage of Noisy Segment Rates")
     ax2.grid(True, linestyle="--", alpha=0.4)
     ax2.legend(loc="upper left")
@@ -805,7 +883,8 @@ def run(root: Path | None = None) -> dict:
     roads["centroid_lon"] = centroid_lon
     roads["centroid_lat"] = centroid_lat
 
-    events = collapse_ksi_events(ksi_raw)
+    source_events = collapse_ksi_events(ksi_raw)
+    events = source_events[source_events["year"].isin(STUDY_YEARS)].copy()
     snapped = snap_collisions_to_segments(events, roads, polylines, tree, pts_seg_idx, max_dist_m=50.0)
 
     # Aggregate snapped collisions per segment
@@ -821,7 +900,10 @@ def run(root: Path | None = None) -> dict:
         median_snap_dist_m=("snap_distance_m", "median"),
     ).reset_index().rename(columns={"matched_centreline_id": "CENTRELINE_ID"})
 
-    exp_segments = aggregate_exposure_studies(svc_raw).rename(columns={"centreline_id": "CENTRELINE_ID"})
+    counts = valid_traffic_counts(svc_raw)
+    exp_segments = aggregate_exposure_studies(counts_in_collision_window(counts)).rename(
+        columns={"centreline_id": "CENTRELINE_ID"}
+    )
 
     # Prepare base roads with snapped crashes
     roads_base = roads[[
@@ -842,11 +924,7 @@ def run(root: Path | None = None) -> dict:
 
     merged["has_aadt"] = merged["aadt"].notna() & merged["aadt"].gt(0)
     merged["annual_vkt"] = np.where(merged["has_aadt"], merged["aadt"] * 365.25 * merged["length_km"], np.nan)
-    merged["exposure_100m_vkt"] = np.where(
-        merged["has_aadt"],
-        (merged["annual_vkt"] * STUDY_YEARS) / 1e8,
-        np.nan,
-    )
+    merged["exposure_100m_vkt"] = merged["aadt"] * merged["length_km"] * STUDY_DAYS / 1e8
 
     modeled_df, coef_df, spf_diag = fit_poisson_and_nb2_spf(merged)
 
@@ -854,8 +932,13 @@ def run(root: Path | None = None) -> dict:
     audit_df = audit_exposure_studies(svc_raw, tables_dir=tables_dir)
 
     # 2. Exposure ranking sensitivity analysis (primary vs window-constrained vs multi-year)
-    sensitivity_df, sensitivity_summary = analyze_exposure_ranking_sensitivity(
+    _, sensitivity_summary = analyze_exposure_ranking_sensitivity(
         roads_base, svc_raw, tables_dir=tables_dir
+    )
+    segment_year, coverage = build_segment_year_audit(roads_base, snapped, counts)
+    coverage.to_csv(tables_dir / "toronto_exposure_annual_coverage.csv", index=False)
+    compare_matched_year_corridors(merged, segment_year).to_csv(
+        tables_dir / "toronto_matched_year_corridor_sensitivity.csv", index=False
     )
 
     # Join EB predictions back to full segment table
@@ -868,6 +951,9 @@ def run(root: Path | None = None) -> dict:
     parquet_out = out_dir / "segment_exposure_crashes.parquet"
     con = duckdb.connect()
     con.register("full_table_view", full_table)
+    con.register("segment_year_view", segment_year)
+    con.execute("COPY segment_year_view TO ? (FORMAT PARQUET, COMPRESSION ZSTD)",
+                [str(out_dir / "segment_year_exposure_proxy.parquet")])
     con.execute(
         f"COPY full_table_view TO '{parquet_out.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)"
     )
@@ -935,6 +1021,8 @@ def run(root: Path | None = None) -> dict:
         "jurisdiction": "City of Toronto (with Quebec MTQ Highway Comparator)",
         "study_period": "2006-2023 (18 years)",
         "total_ksi_collisions": int(len(events)),
+        "source_ksi_collisions": len(source_events),
+        "collisions_outside_study_window": len(source_events) - len(events),
         "fatal_ksi_collisions": int(events["is_fatal"].sum()),
         "valid_coord_collisions": int(snapped["match_quality"].ne("missing_coordinates").sum()),
         "snapped_within_50m_collisions": int(snapped["matched_centreline_id"].notna().sum()),
@@ -956,10 +1044,8 @@ def run(root: Path | None = None) -> dict:
         "quebec_mtq_sections": mtq_summary["sections"],
         "quebec_mtq_median_aadt": mtq_summary["median_aadt"],
         "exposure_screening_proxy_caveat": "AADT-proxy exposure screening estimate (FHWA TMG 72h short-duration counts)",
-        "spearman_rho_eb_window_constrained": sensitivity_summary["spearman_rho_eb_primary_vs_window_constrained"],
-        "spearman_rho_obs_window_constrained": sensitivity_summary["spearman_rho_obs_primary_vs_window_constrained"],
-        "spearman_rho_eb_multi_year": sensitivity_summary["spearman_rho_eb_primary_vs_multi_year"],
-        "spearman_rho_obs_multi_year": sensitivity_summary["spearman_rho_obs_primary_vs_multi_year"],
+        "ksi_on_same_year_segments": int(coverage["ksi_on_same_year_segments"].sum()),
+        "cyclist_ksi_on_same_year_segments": int(coverage["cyclist_ksi_on_same_year_segments"].sum()),
     }
     pd.DataFrame([summary_row]).to_csv(tables_dir / "corridor_pilot_summary.csv", index=False)
 

@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 from pathlib import Path
-import sys
 
 import duckdb
 
@@ -25,14 +23,8 @@ MAIN_ROAD_CLASSES = [
 
 
 def _ensure_matplotlib():
-    os.environ.setdefault("MPLCONFIGDIR", "/tmp/mpl")
-    try:
-        import matplotlib
-    except ModuleNotFoundError as err:
-        raise ImportError(
-            "matplotlib is required for rendering corridor exposure figures. "
-            "Please ensure matplotlib is installed in your python environment."
-        ) from err
+    import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     return plt
@@ -41,7 +33,7 @@ def _ensure_matplotlib():
 def _write_csv(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()))
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -117,21 +109,21 @@ def compute_toronto_cyclist_exposure(
     }
 
     con = duckdb.connect()
-    p_str = parquet_path.as_posix()
+    con.read_parquet(str(parquet_path)).create_view("segments")
 
-    class_query = f"""
+    class_query = """
     SELECT
         FEATURE_CODE_DESC AS road_class,
         count(*) FILTER (WHERE has_aadt) AS monitored_segments,
         round(sum(length_km) FILTER (WHERE has_aadt), 3) AS monitored_length_km,
         round(avg(aadt) FILTER (WHERE has_aadt), 1) AS mean_aadt,
         round(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 4) AS cumulative_100m_vkt_18y,
-        sum(ksi_crashes) FILTER (WHERE has_aadt) AS ksi_crashes,
-        sum(fatal_crashes) FILTER (WHERE has_aadt) AS fatal_crashes,
-        sum(vru_ksi_crashes) FILTER (WHERE has_aadt) AS vru_ksi_crashes,
-        sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt) AS cyclist_ksi_crashes,
-        sum(pedestrian_ksi_crashes) FILTER (WHERE has_aadt) AS pedestrian_ksi_crashes,
-        sum(heavy_truck_ksi_crashes) FILTER (WHERE has_aadt) AS heavy_truck_ksi_crashes,
+        coalesce(sum(ksi_crashes) FILTER (WHERE has_aadt), 0) AS ksi_crashes,
+        coalesce(sum(fatal_crashes) FILTER (WHERE has_aadt), 0) AS fatal_crashes,
+        coalesce(sum(vru_ksi_crashes) FILTER (WHERE has_aadt), 0) AS vru_ksi_crashes,
+        coalesce(sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt), 0) AS cyclist_ksi_crashes,
+        coalesce(sum(pedestrian_ksi_crashes) FILTER (WHERE has_aadt), 0) AS pedestrian_ksi_crashes,
+        coalesce(sum(heavy_truck_ksi_crashes) FILTER (WHERE has_aadt), 0) AS heavy_truck_ksi_crashes,
         round((sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 0), 3) AS cyclist_ksi_per_100m_vkt,
         round((sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(length_km) FILTER (WHERE has_aadt), 0), 3) AS cyclist_ksi_per_km,
         round((sum(pedestrian_ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 0), 3) AS pedestrian_ksi_per_100m_vkt,
@@ -142,9 +134,8 @@ def compute_toronto_cyclist_exposure(
         sum(cyclist_ksi_crashes) AS network_cyclist_ksi_crashes,
         round(sum(length_km), 3) AS network_length_km,
         round(sum(cyclist_ksi_crashes) / nullif(sum(length_km), 0), 3) AS network_cyclist_ksi_per_km
-    FROM read_parquet('{p_str}')
+    FROM segments
     GROUP BY FEATURE_CODE_DESC
-    HAVING count(*) FILTER (WHERE has_aadt) > 0
     ORDER BY cumulative_100m_vkt_18y DESC, road_class ASC
     """
     class_cols = [d[0] for d in con.execute(f"DESCRIBE ({class_query})").fetchall()]
@@ -157,33 +148,38 @@ def compute_toronto_cyclist_exposure(
         else:
             row["eb_expected_ksi_per_100m_vkt"] = None
 
-    corridor_query = f"""
-    WITH base AS (
+    corridor_query = """
+    WITH totals AS (
         SELECT
             LINEAR_NAME_FULL,
             FEATURE_CODE_DESC,
             LINEAR_NAME_FULL || ' (' || FEATURE_CODE_DESC || ')' AS corridor_name,
             count(*) FILTER (WHERE has_aadt) AS monitored_segments,
-            round(sum(length_km) FILTER (WHERE has_aadt), 3) AS monitored_length_km,
+            sum(length_km) FILTER (WHERE has_aadt) AS monitored_length_km,
             round(avg(aadt) FILTER (WHERE has_aadt), 1) AS mean_aadt,
-            round(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 4) AS cumulative_100m_vkt,
+            sum(exposure_100m_vkt) FILTER (WHERE has_aadt) AS cumulative_100m_vkt,
             sum(ksi_crashes) FILTER (WHERE has_aadt) AS ksi_crashes,
             sum(fatal_crashes) FILTER (WHERE has_aadt) AS fatal_crashes,
             sum(vru_ksi_crashes) FILTER (WHERE has_aadt) AS vru_ksi_crashes,
             sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt) AS cyclist_ksi_crashes,
             sum(pedestrian_ksi_crashes) FILTER (WHERE has_aadt) AS pedestrian_ksi_crashes,
             sum(heavy_truck_ksi_crashes) FILTER (WHERE has_aadt) AS heavy_truck_ksi_crashes,
-            round(coalesce((sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 0), 0.0), 3) AS cyclist_ksi_per_100m_vkt,
-            round(coalesce((sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(length_km) FILTER (WHERE has_aadt), 0), 0.0), 3) AS cyclist_ksi_per_km,
-            round(coalesce(100.0 * (sum(cyclist_ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(ksi_crashes) FILTER (WHERE has_aadt), 0), 0.0), 2) AS cyclist_share_of_ksi_pct,
-            round(coalesce((sum(ksi_crashes) FILTER (WHERE has_aadt)) / nullif(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 0), 0.0), 3) AS total_ksi_per_100m_vkt,
-            round(coalesce((sum(eb_expected_crashes) FILTER (WHERE has_aadt)) / nullif(sum(exposure_100m_vkt) FILTER (WHERE has_aadt), 0), 0.0), 3) AS eb_total_ksi_per_100m_vkt,
+            sum(eb_expected_crashes) FILTER (WHERE has_aadt) AS eb_ksi,
             sum(cyclist_ksi_crashes) AS network_cyclist_ksi_crashes,
             round(sum(length_km), 3) AS network_length_km,
             round(sum(cyclist_ksi_crashes) / nullif(sum(length_km), 0), 3) AS network_cyclist_ksi_per_km
-        FROM read_parquet('{p_str}')
+        FROM segments
         WHERE length_km IS NOT NULL AND LINEAR_NAME_FULL != ''
         GROUP BY LINEAR_NAME_FULL, FEATURE_CODE_DESC
+    ),
+    base AS (
+        SELECT *,
+            cyclist_ksi_crashes / nullif(cumulative_100m_vkt, 0) AS cyclist_ksi_per_100m_vkt,
+            round(cyclist_ksi_crashes / nullif(monitored_length_km, 0), 3) AS cyclist_ksi_per_km,
+            round(100.0 * cyclist_ksi_crashes / nullif(ksi_crashes, 0), 2) AS cyclist_share_of_ksi_pct,
+            round(ksi_crashes / nullif(cumulative_100m_vkt, 0), 3) AS total_ksi_per_100m_vkt,
+            round(eb_ksi / nullif(cumulative_100m_vkt, 0), 3) AS eb_total_ksi_per_100m_vkt
+        FROM totals
     ),
     ranked AS (
         SELECT *,
@@ -209,16 +205,16 @@ def compute_toronto_cyclist_exposure(
         FEATURE_CODE_DESC,
         corridor_name,
         monitored_segments,
-        monitored_length_km,
+        round(monitored_length_km, 3) AS monitored_length_km,
         mean_aadt,
-        cumulative_100m_vkt,
+        round(cumulative_100m_vkt, 4) AS cumulative_100m_vkt,
         ksi_crashes,
         fatal_crashes,
         vru_ksi_crashes,
         cyclist_ksi_crashes,
         pedestrian_ksi_crashes,
         heavy_truck_ksi_crashes,
-        cyclist_ksi_per_100m_vkt,
+        round(cyclist_ksi_per_100m_vkt, 3) AS cyclist_ksi_per_100m_vkt,
         cyclist_ksi_per_km,
         cyclist_share_of_ksi_pct,
         total_ksi_per_100m_vkt,
@@ -265,7 +261,7 @@ def render_synthesis_figure(
 
     # Panel A: Toronto Cyclist KSI per 100M VKT vs per Monitored km by Road Class
     ax_a = axes[0, 0]
-    main_cls = [r for r in class_rows if r["road_class"] in MAIN_ROAD_CLASSES]
+    main_cls = [r for r in class_rows if r["road_class"] in MAIN_ROAD_CLASSES and r["monitored_segments"]]
     main_cls = sorted(main_cls, key=lambda r: float(r["cyclist_ksi_per_100m_vkt"]))
     y_a = list(range(len(main_cls)))
     labels_a = [r["road_class"] for r in main_cls]
@@ -277,7 +273,7 @@ def render_synthesis_figure(
         vkt_rates,
         height=0.35,
         color="#146f64",
-        label="Cyclist KSI / 100M Motor-Vehicle VKT",
+        label="Cyclist KSI / 100M motor-vehicle km (proxy)",
     )
     ax_a.barh(
         [y + 0.18 for y in y_a],
@@ -288,8 +284,8 @@ def render_synthesis_figure(
     )
     ax_a.set_yticks(y_a)
     ax_a.set_yticklabels(labels_a, fontsize=9)
-    ax_a.set_xlabel("Rate (2006–2023 Cumulative Exposure & Network Length)", fontsize=9)
-    ax_a.set_title("A. Toronto Cyclist KSI Exposure Rate vs. Spatial Density by Road Class", fontsize=10.5, fontweight="bold")
+    ax_a.set_xlabel("Collisions per exposure proxy or monitored road length", fontsize=9)
+    ax_a.set_title("A. Toronto cyclist KSI screening estimates by road class", fontsize=10.5, fontweight="bold")
     ax_a.grid(axis="x", linestyle="--", alpha=0.4)
     ax_a.legend(loc="lower right", fontsize=8, frameon=True)
 
@@ -304,12 +300,12 @@ def render_synthesis_figure(
     rates_b = [float(r["cyclist_ksi_per_100m_vkt"]) for r in top_rate_corridors]
     km_b = [float(r["cyclist_ksi_per_km"]) for r in top_rate_corridors]
 
-    ax_b.barh([y - 0.18 for y in y_b], rates_b, height=0.35, color="#153a38", label="Cyclist KSI / 100M VKT")
+    ax_b.barh([y - 0.18 for y in y_b], rates_b, height=0.35, color="#153a38", label="Cyclist KSI / 100M VKT (proxy)")
     ax_b.barh([y + 0.18 for y in y_b], km_b, height=0.35, color="#879e96", label="Cyclist KSI / Monitored km")
     ax_b.set_yticks(y_b)
     ax_b.set_yticklabels(labels_b, fontsize=8.5)
     ax_b.set_xlabel("Cyclist KSI Rate (2006–2023 Monitored Corridors >= 2 km)", fontsize=9)
-    ax_b.set_title("B. Top Toronto Corridors by Cyclist KSI per 100M VKT", fontsize=10.5, fontweight="bold")
+    ax_b.set_title("B. Corridor ranks by cyclist KSI per motor-vehicle VKT proxy", fontsize=10.5, fontweight="bold")
     ax_b.grid(axis="x", linestyle="--", alpha=0.4)
     ax_b.legend(loc="lower right", fontsize=8, frameon=True)
 
@@ -399,6 +395,9 @@ def run_corridor_exposure_link(
     parquet_path = rts_root / "data/derived/corridor_pilot/segment_exposure_crashes.parquet"
     pilot_class_csv = rts_root / "reports/tables/corridor_pilot_by_road_class.csv"
     pilot_top_csv = rts_root / "reports/tables/corridor_pilot_top_corridors.csv"
+    pilot_summary = _read_csv(rts_root / "reports/tables/corridor_pilot_summary.csv")[0]
+    if "cyclist_ksi_on_same_year_segments" not in pilot_summary:
+        raise ValueError("Run the updated Road to Safety corridor_pilot before producing the bicycle report")
     typology_or_csv = rts_root / "reports/tables/typology_odds_ratios.csv"
     typology_perf_csv = rts_root / "reports/tables/typology_subgroup_performance.csv"
 
@@ -423,8 +422,8 @@ def run_corridor_exposure_link(
     # Compute headline synthesis metrics
     monitored_cyclist_ksi = sum(int(r["cyclist_ksi_crashes"]) for r in class_rows)
     network_cyclist_ksi = sum(int(r["network_cyclist_ksi_crashes"]) for r in class_rows)
-    monitored_vkt_100m = sum(float(r["cumulative_100m_vkt_18y"]) for r in class_rows)
-    monitored_km = sum(float(r["monitored_length_km"]) for r in class_rows)
+    monitored_vkt_100m = sum(float(r["cumulative_100m_vkt_18y"] or 0) for r in class_rows)
+    monitored_km = sum(float(r["monitored_length_km"] or 0) for r in class_rows)
 
     major_row = next(r for r in class_rows if r["road_class"] == "Major Arterial")
     minor_row = next(r for r in class_rows if r["road_class"] == "Minor Arterial")
@@ -440,6 +439,8 @@ def run_corridor_exposure_link(
     summary = {
         "toronto_corridor_exposure": {
             "study_period": "2006-2023 (18 years)",
+            "exposure": "Motor-vehicle VKT proxy extrapolated from in-window short counts",
+            "same_year_cyclist_ksi_crashes": int(pilot_summary["cyclist_ksi_on_same_year_segments"]),
             "monitored_cyclist_ksi_crashes": monitored_cyclist_ksi,
             "network_cyclist_ksi_crashes": network_cyclist_ksi,
             "pooled_cyclist_ksi_per_100m_vkt": round(monitored_cyclist_ksi / monitored_vkt_100m, 3),
@@ -492,7 +493,7 @@ def run_corridor_exposure_link(
             "class_table": str(class_out.relative_to(root)),
             "corridors_table": str(corridors_out.relative_to(root)),
             "synthesis_figure": str(figure_out.relative_to(root)),
-            "pilot_top_corridors_ref": str(pilot_top_csv),
+            "pilot_top_corridors_ref": str(pilot_top_csv.relative_to(rts_root)),
             "freight_vru_perf_rows": len(freight_vru_perf),
         },
     }

@@ -99,12 +99,19 @@ def main():
     selected = [y for s in sources for y in s['selected_years']]
     if sorted(selected) != list(range(2010,2022)):
         raise ValueError('The selected record releases must cover 2010–2021 exactly once')
-    db = output/'build.duckdb'
-    connection = duckdb.connect(str(db))
+    with tempfile.TemporaryDirectory(prefix='bicycle-build-', dir=output) as temporary:
+        staged = Path(temporary)
+        with duckdb.connect(str(staged/'build.duckdb')) as connection:
+            build(root, staged, sources, connection)
+        # Publish the database only after successful derivation, validation and export.
+        for path in sorted(staged.iterdir(), key=lambda path: path.name == 'build.duckdb'):
+            path.replace(output/path.name)
+
+
+def build(root, output, sources, connection):
     connection.execute("SET memory_limit='2GB'")
     connection.execute('SET threads=2')
     connection.execute('SET preserve_insertion_order=false')
-    connection.execute('DROP TABLE IF EXISTS records')
     acquisition = []
     orphan_counts = []
     with tempfile.TemporaryDirectory(prefix='bicycle-input-',dir=output) as temporary:
@@ -167,7 +174,6 @@ def main():
     quality.update(built_at=datetime.now(timezone.utc).isoformat(),code_sha256=sha256(Path(__file__)),sources=acquisition)
     (output/'validation.json').write_text(json.dumps(quality,indent=2)+'\n')
     print(json.dumps({k:v for k,v in quality.items() if k not in {'sources','annual'}},indent=2),flush=True)
-    connection.close()
 
 
 if __name__=='__main__':

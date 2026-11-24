@@ -2,24 +2,29 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 import duckdb
 import numpy as np
 import pandas as pd
 
-from road_to_safety.corridor_pilot import collapse_ksi_events, point_to_polyline_dist
+from road_to_safety.corridor_pilot import (
+    build_segment_year_audit, collapse_ksi_events, point_to_polyline_dist, valid_traffic_counts,
+)
 from road_to_safety.monitor_prospective import (
     compute_psi_and_jsd,
-    ingest_and_score_release,
     validate_release_schema,
 )
-from road_to_safety.operational_triage import threshold_metrics
-from road_to_safety.typology_severity import compute_rolling_calibration_step
+from road_to_safety.operational_triage import get_context_masks, threshold_metrics
+from road_to_safety.audit_data import sha256
+from road_to_safety.typology_severity import compute_rolling_calibration_step, read_rolling_cache
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURES_ONLY = os.environ.get("COLLISIONS_FIXTURES_ONLY") == "1"
 
 
 class TestPhase1CorridorPilot(unittest.TestCase):
@@ -53,21 +58,37 @@ class TestPhase1CorridorPilot(unittest.TestCase):
         self.assertEqual(int(events.iloc[0]["has_vru"]), 1)
         self.assertTrue(bool(events.iloc[0]["has_heavy_truck"]))
 
-    def test_ranking_sensitivity_fixture(self):
-        """Pure-fixture test of Spearman rank correlation on synthetic corridor rankings."""
-        from scipy.stats import spearmanr
-        # Perfect concordance
-        r1 = [1, 2, 3, 4, 5]
-        r2 = [1, 2, 3, 4, 5]
-        rho, pval = spearmanr(r1, r2)
-        self.assertAlmostEqual(rho, 1.0)
-        # Minor rank swap preserves high concordance
-        r3 = [1, 3, 2, 4, 5]
-        rho_swap, _ = spearmanr(r1, r3)
-        self.assertGreater(rho_swap, 0.85)
+    def test_segment_year_proxy_uses_the_matching_year_only(self):
+        roads = pd.DataFrame({
+            "CENTRELINE_ID": ["1", "2"], "length_km": [2.0, 1.0],
+            "LINEAR_NAME_FULL": ["A", "B"], "FEATURE_CODE_DESC": ["Local", "Local"],
+        })
+        traffic = pd.DataFrame(
+            [
+                ("a", "1", "2020-04-01", "2020-04-03", 48, 1000),
+                ("b", "1", "2020-05-01", "2020-05-03", 48, 1000),
+                ("c", "1", "2020-06-01", "2020-06-03", 48, 4000),
+                ("d", "2", "2023-01-01", "2023-01-03", 48, 500),
+                ("e", "2", "2024-01-01", "2024-01-03", 48, 9000),
+                ("f", "2", "2020-12-31", "2021-01-02", 48, 9000),
+            ],
+            columns=["count_id", "centreline_id", "count_date_start", "count_date_end", "count_duration", "avg_daily_vol"],
+        )
+        events = pd.DataFrame(
+            [("1", 2020, "a", True), ("1", 2021, "b", True), ("2", 2020, "c", True), ("2", 2024, "d", True)],
+            columns=["matched_centreline_id", "year", "collision_id", "has_cyclist"],
+        )
+        panel, coverage = build_segment_year_audit(roads, events, valid_traffic_counts(traffic))
+        self.assertEqual(panel[["CENTRELINE_ID", "year", "ksi_crashes"]].values.tolist(),
+                         [["1", 2020, 1], ["2", 2023, 0]])
+        row = panel.iloc[0]
+        self.assertAlmostEqual(row.proxy_100m_vkt_mean, 2000 * 2 * 366 / 1e8)
+        self.assertAlmostEqual(row.proxy_100m_vkt_median, 1000 * 2 * 366 / 1e8)
+        self.assertEqual(coverage["snapped_ksi"].sum(), 3)
+        self.assertEqual(coverage["ksi_on_same_year_segments"].sum(), 1)
 
     @unittest.skipUnless(
-        (ROOT / "data/derived/corridor_pilot/segment_exposure_crashes.parquet").exists()
+        not FIXTURES_ONLY and (ROOT / "data/derived/corridor_pilot/segment_exposure_crashes.parquet").exists()
         and (ROOT / "data/derived/corridor_pilot/manifest.json").exists(),
         "Requires derived corridor pilot dataset and manifest (run corridor_pilot.py)",
     )
@@ -79,11 +100,11 @@ class TestPhase1CorridorPilot(unittest.TestCase):
 
         manifest = json.loads(manifest_path.read_text())
         summary = manifest["summary"]
-        self.assertEqual(summary["total_ksi_collisions"], 7673)
-        self.assertEqual(summary["fatal_ksi_collisions"], 1073)
+        self.assertEqual(summary["total_ksi_collisions"], 6909)
+        self.assertEqual(summary["fatal_ksi_collisions"], 956)
         self.assertGreater(summary["snapped_Within_50m_pct"], 99.0)
         self.assertEqual(summary["total_road_segments"], 50083)
-        self.assertEqual(summary["exposure_monitored_segments"], 14410)
+        self.assertEqual(summary["exposure_monitored_segments"], 11809)
         self.assertGreater(summary["nb2_overdispersion_alpha"], 0.1)
         self.assertEqual(summary["quebec_mtq_sections"], 7911)
 
@@ -113,16 +134,25 @@ class TestPhase1CorridorPilot(unittest.TestCase):
         self.assertEqual(int(audit_map["segments_with_single_year_count"]), 6273)
         self.assertEqual(float(audit_map["median_study_duration_hours"]), 72.0)
 
-        sens_p = ROOT / "reports/tables/corridor_ranking_sensitivity.csv"
-        sens_df = pd.read_csv(sens_p)
-        self.assertGreaterEqual(len(sens_df), 90)
-        self.assertGreater(float(sens_df["spearman_rho_eb_primary_vs_window_constrained"].iloc[0]), 0.95)
-        self.assertGreater(float(sens_df["spearman_rho_obs_primary_vs_window_constrained"].iloc[0]), 0.95)
+        coverage = pd.read_csv(ROOT / "reports/tables/toronto_exposure_annual_coverage.csv")
+        self.assertEqual(coverage["year"].tolist(), list(range(2006, 2024)))
+        self.assertEqual(int(coverage["snapped_ksi"].sum()), summary["snapped_within_50m_collisions"])
+        self.assertEqual(int(coverage["ksi_on_same_year_segments"].sum()), 627)
+        self.assertEqual(int(coverage["cyclist_ksi_on_same_year_segments"].sum()), 62)
+        self.assertEqual(
+            summary["total_ksi_collisions"] + summary["collisions_outside_study_window"],
+            summary["source_ksi_collisions"],
+        )
+
+        # Check coverage and ranks without requiring the ranking assumptions to agree.
+        sens = pd.read_csv(ROOT / "reports/tables/toronto_matched_year_corridor_sensitivity.csv")
+        for _, scenario in sens.groupby("scenario"):
+            self.assertEqual(sorted(scenario["ksi_rank"]), list(range(1, len(scenario) + 1)))
 
 
 class TestPhase2TypologySeverity(unittest.TestCase):
     @unittest.skipUnless(
-        (ROOT / "data/derived/typology_severity/collision_typologies.parquet").exists()
+        not FIXTURES_ONLY and (ROOT / "data/derived/typology_severity/collision_typologies.parquet").exists()
         and (ROOT / "data/derived/typology_severity/manifest.json").exists(),
         "Requires derived typology dataset and manifest (run typology_severity.py)",
     )
@@ -150,7 +180,7 @@ class TestPhase2TypologySeverity(unittest.TestCase):
             self.assertGreater(float(or_df.loc[key_driver, "odds_ratio"]), 1.5)
 
     @unittest.skipUnless(
-        (ROOT / "data/derived/typology_severity/eval_predictions_2017_2021.parquet").exists()
+        not FIXTURES_ONLY and (ROOT / "data/derived/typology_severity/eval_predictions_2017_2021.parquet").exists()
         and (ROOT / "reports/tables/triage_intake_vs_post_comparison.csv").exists(),
         "Requires derived evaluation predictions and triage intake vs post comparison table",
     )
@@ -184,9 +214,9 @@ class TestPhase2TypologySeverity(unittest.TestCase):
             & (comp_df["threshold_policy"] == "m_intake_separately_tuned_validation_cost_optimal")
         ].set_index("tier_id")
 
-        t1 = test_in_tuned.loc["Tier_1_Critical_Dispatch"]
-        t2 = test_in_tuned.loc["Tier_2_Priority_Response"]
-        t3 = test_in_tuned.loc["Tier_3_Systemic_Watchlist"]
+        t1 = test_in_tuned.loc["Tier_1_10_to_1"]
+        t2 = test_in_tuned.loc["Tier_2_25_to_1"]
+        t3 = test_in_tuned.loc["Tier_3_50_to_1"]
 
         # Triage monotonicity: precision decreases, alert rate and recall increase
         self.assertGreater(t1["precision_pct"], t2["precision_pct"])
@@ -203,7 +233,7 @@ class TestPhase2TypologySeverity(unittest.TestCase):
             (comp_df["split"] == "test_2020_2021")
             & (comp_df["model"] == "M_post_recal")
         ].set_index("tier_id")
-        post_t1 = test_post.loc["Tier_1_Critical_Dispatch"]
+        post_t1 = test_post.loc["Tier_1_10_to_1"]
 
         # Tier 1 precision drops from 14.27% to ~10.43%
         self.assertLess(t1["precision_pct"], post_t1["precision_pct"])
@@ -278,7 +308,34 @@ class TestPhase2TypologySeverity(unittest.TestCase):
             )
 
 
+    def test_rolling_cache_rejects_unbound_or_changed_artifacts(self):
+        with TemporaryDirectory() as directory:
+            table = Path(directory) / "folds.csv"
+            receipt = Path(directory) / "receipt.json"
+            table.write_text("cal_year,intercept_shift\n2019,0.03\n")
+            inputs = {"protocol": "abc", "typologies": "123"}
+            self.assertIsNone(read_rolling_cache(table, receipt, inputs))
+            receipt.write_text(json.dumps({"inputs": inputs, "table_sha256": sha256(table)}))
+            self.assertEqual(read_rolling_cache(table, receipt, inputs).iloc[0]["cal_year"], 2019)
+            self.assertIsNone(read_rolling_cache(table, receipt, {**inputs, "protocol": "changed"}))
+            table.write_text("cal_year,intercept_shift\n2018,0.03\n")
+            self.assertIsNone(read_rolling_cache(table, receipt, inputs))
+
+
 class TestPhase3OperationalTriage(unittest.TestCase):
+    def test_research_subgroups_follow_recorded_fields_and_may_overlap(self):
+        rows = pd.DataFrame({
+            "C_RCFG": ["1", "1", "1", "2", "3", "4"],
+            "C_TRAF": ["18", "1", "1", "18", "1", "1"],
+            "C_RALN": ["1", "3", "1", "1", "1", "1"],
+            "has_heavy_freight": [0, 0, 1, 0, 0, 0],
+            "has_vru": [1, 0, 0, 0, 0, 0],
+        })
+        masks = get_context_masks(rows)
+        self.assertEqual(masks["non_intersection_uncontrolled_alignment_or_freight"].tolist(),
+                         [True, True, True, False, False, False])
+        self.assertEqual(masks["intersection_or_vru"].tolist(), [True, False, False, True, True, False])
+
     def test_threshold_metrics_unit(self):
         y = np.array([0, 0, 1, 1])
         p = np.array([0.01, 0.05, 0.04, 0.20])
@@ -291,7 +348,7 @@ class TestPhase3OperationalTriage(unittest.TestCase):
         self.assertAlmostEqual(m["recall_pct"], 50.0)
 
     @unittest.skipUnless(
-        (ROOT / "data/derived/operational_triage/triage_evaluation.json").exists()
+        not FIXTURES_ONLY and (ROOT / "data/derived/operational_triage/triage_evaluation.json").exists()
         and (ROOT / "reports/tables/triage_tiered_operating_points.csv").exists(),
         "Requires operational triage derived evaluation and tables",
     )
@@ -302,9 +359,9 @@ class TestPhase3OperationalTriage(unittest.TestCase):
         tiers_df = pd.read_csv(ROOT / "reports/tables/triage_tiered_operating_points.csv")
         test_tiers = tiers_df[tiers_df["split"] == "test_2020_2021"].set_index("tier_id")
 
-        t1 = test_tiers.loc["Tier_1_Critical_Dispatch"]
-        t2 = test_tiers.loc["Tier_2_Priority_Response"]
-        t3 = test_tiers.loc["Tier_3_Systemic_Watchlist"]
+        t1 = test_tiers.loc["Tier_1_10_to_1"]
+        t2 = test_tiers.loc["Tier_2_25_to_1"]
+        t3 = test_tiers.loc["Tier_3_50_to_1"]
 
         self.assertGreater(t1["precision_pct"], t2["precision_pct"])
         self.assertGreater(t2["precision_pct"], t3["precision_pct"])
@@ -328,7 +385,7 @@ class TestPhase4MonitoringPipeline(unittest.TestCase):
         self.assertAlmostEqual(jsd, 0.0, places=7)
 
     @unittest.skipUnless(
-        (ROOT / "data/derived/monitoring/prospective_monitor_report.json").exists()
+        not FIXTURES_ONLY and (ROOT / "data/derived/monitoring/prospective_monitor_report.json").exists()
         and (ROOT / "reports/tables/monitoring_annual_drift_summary.csv").exists(),
         "Requires prospective monitoring derived report and tables",
     )

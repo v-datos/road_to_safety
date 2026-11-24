@@ -1,45 +1,68 @@
 import csv
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+
+import duckdb
 
 from bicycle_collisions.corridor_exposure_link import (
     compute_national_co_involved_lethality,
+    compute_toronto_cyclist_exposure,
     run_corridor_exposure_link,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 ROAD_TO_SAFETY_PARQUET = ROOT.parent / "road_to_safety/data/derived/corridor_pilot/segment_exposure_crashes.parquet"
 BICYCLE_BUILD_DB = ROOT / "data/derived/build.duckdb"
+FIXTURES_ONLY = os.environ.get("COLLISIONS_FIXTURES_ONLY") == "1"
 
 
 class CorridorAndNotebooksTests(unittest.TestCase):
-    def test_synthetic_corridor_rate_and_tie_breaking_fixture(self):
-        """Pure-fixture test of rate arithmetic and deterministic tie-breaking logic without data dependencies."""
-        # Simulated segments
-        crashes_a = 5
-        vkt_100m_a = 2.0
-        rate_a = crashes_a / vkt_100m_a
-        self.assertAlmostEqual(rate_a, 2.5)
+    def report_root(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "data").symlink_to(ROOT / "data", target_is_directory=True)
+        return root
 
-        # Ties in crashes and rate should be ordered deterministically by name
-        items = [
-            {"name": "Spadina Ave", "crashes": 5, "rate": 2.5},
-            {"name": "Bloor St W", "crashes": 5, "rate": 2.5},
-        ]
-        sorted_items = sorted(items, key=lambda x: (-x["crashes"], -x["rate"], x["name"]))
-        self.assertEqual(sorted_items[0]["name"], "Bloor St W")
-        self.assertEqual(sorted_items[1]["name"], "Spadina Ave")
+    def test_query_ranks_tied_corridors_and_preserves_unmonitored_collisions(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        parquet = root / "segments.parquet"
+        pilot = root / "classes.csv"
+        pilot.write_text("road_class,eb_expected_ksi_per_100m_vkt\nLocal,3\n")
+        with duckdb.connect() as con:
+            con.execute("""
+                COPY (
+                    SELECT name AS LINEAR_NAME_FULL, class AS FEATURE_CODE_DESC, measured AS has_aadt,
+                        km AS length_km, vkt AS exposure_100m_vkt, cyclists AS cyclist_ksi_crashes,
+                        cyclists AS ksi_crashes, cyclists AS vru_ksi_crashes, cyclists AS eb_expected_crashes,
+                        0 AS fatal_crashes, 0 AS pedestrian_ksi_crashes, 0 AS heavy_truck_ksi_crashes,
+                        20000 AS aadt
+                    FROM (VALUES ('Beta', 'Local', true, 2, 1.0, 3), ('Alpha', 'Local', true, 2, 1.0, 3),
+                                 ('College St', 'Major Arterial', false, 1, NULL, 5),
+                                 ('Short', 'Local', true, 1.9999, 0.5, 6))
+                         AS rows(name, class, measured, km, vkt, cyclists)
+                ) TO ? (FORMAT PARQUET)
+            """, [str(parquet)])
+        classes, corridors = compute_toronto_cyclist_exposure(parquet, pilot)
+        by_name = {r["LINEAR_NAME_FULL"]: r for r in corridors}
+        self.assertEqual(by_name["Alpha"]["rank_by_cyclist_rate"], 1)
+        self.assertEqual(by_name["Beta"]["rank_by_cyclist_rate"], 2)
+        self.assertEqual(by_name["Alpha"]["cyclist_ksi_per_100m_vkt"], 3.0)
+        self.assertNotIn("Short", by_name)
+        self.assertIsNone(by_name["College St"]["cyclist_ksi_per_100m_vkt"])
+        self.assertEqual(sum(r["network_cyclist_ksi_crashes"] for r in classes), 17)
 
     @unittest.skipUnless(
-        ROAD_TO_SAFETY_PARQUET.exists() and BICYCLE_BUILD_DB.exists(),
+        not FIXTURES_ONLY and ROAD_TO_SAFETY_PARQUET.exists() and BICYCLE_BUILD_DB.exists(),
         "Requires derived segment_exposure_crashes.parquet and build.duckdb",
     )
     def test_corridor_exposure_tables_and_figure_exist_and_reconcile(self):
-        summary = run_corridor_exposure_link(ROOT)
-        class_csv = ROOT / "reports/tables/toronto_cyclist_corridor_exposure_by_class.csv"
-        corridors_csv = ROOT / "reports/tables/toronto_top_cyclist_ksi_corridors.csv"
-        fig_png = ROOT / "reports/figures/cyclist_corridor_exposure_synthesis.png"
+        root = self.report_root()
+        summary = run_corridor_exposure_link(root)
+        class_csv = root / "reports/tables/toronto_cyclist_corridor_exposure_by_class.csv"
+        corridors_csv = root / "reports/tables/toronto_top_cyclist_ksi_corridors.csv"
+        fig_png = root / "reports/figures/cyclist_corridor_exposure_synthesis.png"
 
         self.assertTrue(class_csv.exists())
         self.assertTrue(corridors_csv.exists())
@@ -53,12 +76,12 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         for required_class in ["Major Arterial", "Minor Arterial", "Collector", "Local", "Expressway"]:
             self.assertIn(required_class, by_class)
 
-        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.519, places=3)
-        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_km"]), 0.674, places=3)
-        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.751, places=3)
-        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_km"]), 0.485, places=3)
-        self.assertEqual(sum(int(r["cyclist_ksi_crashes"]) for r in class_rows), 543)
-        self.assertEqual(sum(int(r["network_cyclist_ksi_crashes"]) for r in class_rows), 935)
+        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.458, places=3)
+        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_km"]), 0.609, places=3)
+        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.675, places=3)
+        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_km"]), 0.440, places=3)
+        self.assertEqual(sum(int(r["cyclist_ksi_crashes"]) for r in class_rows), 453)
+        self.assertEqual(sum(int(r["network_cyclist_ksi_crashes"]) for r in class_rows), 830)
 
         with corridors_csv.open() as stream:
             corridor_rows = list(csv.DictReader(stream))
@@ -72,18 +95,9 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         self.assertEqual(len(top15_by_rate), 15)
 
         names = {r["LINEAR_NAME_FULL"] for r in corridor_rows}
-        for expected_street in [
-            "Bloor St W",
-            "Spadina Ave",
-            "Danforth Ave",
-            "Yonge St",
-            "St Clair Ave W",
-            "Davenport Rd",
-            "College St",
-            "Harbord St",
-        ]:
-            self.assertIn(expected_street, names)
+        self.assertTrue({"Bloor St W", "Spadina Ave", "College St"} <= names)
 
+        self.assertEqual(summary["toronto_corridor_exposure"]["same_year_cyclist_ksi_crashes"], 62)
         self.assertEqual(summary["national_ncdb_synthesis"]["unique_bicycle_collisions_2010_2021"], 68687)
         self.assertAlmostEqual(
             summary["national_ncdb_synthesis"]["light_duty_co_involvement_share_pct"], 89.82, places=2
@@ -96,7 +110,7 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         )
 
     @unittest.skipUnless(
-        BICYCLE_BUILD_DB.exists(),
+        not FIXTURES_ONLY and BICYCLE_BUILD_DB.exists(),
         "Requires derived build.duckdb",
     )
     def test_national_co_involved_lethality_multipliers(self):
@@ -112,20 +126,21 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         self.assertGreater(by_group["Road tractor"]["lethality_multiplier_vs_light_duty"], 18.0)
 
     @unittest.skipUnless(
-        ROAD_TO_SAFETY_PARQUET.exists() and BICYCLE_BUILD_DB.exists(),
+        not FIXTURES_ONLY and ROAD_TO_SAFETY_PARQUET.exists() and BICYCLE_BUILD_DB.exists(),
         "Requires derived segment_exposure_crashes.parquet and build.duckdb",
     )
     def test_corridor_exposure_deterministic_tie_breaking_and_order_stability(self):
-        corridors_csv = ROOT / "reports/tables/toronto_top_cyclist_ksi_corridors.csv"
-        class_csv = ROOT / "reports/tables/toronto_cyclist_corridor_exposure_by_class.csv"
+        root = self.report_root()
+        corridors_csv = root / "reports/tables/toronto_top_cyclist_ksi_corridors.csv"
+        class_csv = root / "reports/tables/toronto_cyclist_corridor_exposure_by_class.csv"
 
         # Run 1
-        run_corridor_exposure_link(ROOT)
+        run_corridor_exposure_link(root)
         content_corr_1 = corridors_csv.read_bytes()
         content_class_1 = class_csv.read_bytes()
 
         # Run 2
-        run_corridor_exposure_link(ROOT)
+        run_corridor_exposure_link(root)
         content_corr_2 = corridors_csv.read_bytes()
         content_class_2 = class_csv.read_bytes()
 

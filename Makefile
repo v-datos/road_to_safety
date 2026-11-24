@@ -1,9 +1,10 @@
-.PHONY: verify verify-full test report-rts report-trucks clean help
+.PHONY: verify verify-full verify-reports test report-rts report-trucks clean help
 
 help:
 	@echo "Available commands:"
 	@echo "  make verify        - Run portable tests across all three projects"
 	@echo "  make verify-full   - Run full tests including derived data assertions"
+	@echo "  make verify-reports - Rebuild Trucks HTML and check public reports against source tables"
 	@echo "  make report-rts    - Rebuild Road to Safety public deliverables"
 	@echo "  make report-trucks - Rebuild Trucks interactive data app"
 	@echo "  make clean         - Remove pycache and temporary files"
@@ -13,6 +14,9 @@ verify:
 
 verify-full:
 	@./scripts/verify.sh --full
+
+verify-reports:
+	@python3 scripts/verify_reports.py
 
 test: verify
 

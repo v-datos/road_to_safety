@@ -30,3 +30,4 @@ The sixth notebook executed all **9 code cells** with **two saved PNG outputs** 
 - [08_portfolio_synthesis.ipynb](08_portfolio_synthesis.ipynb) verifies descriptive denominators and combines national trends, geography and model results.
 
 Both notebooks executed all three code cells with saved outputs and zero errors in the independent experiment environment. Their saved tables agree with the technical report and policy brief.
+- [09_operational_decision_support.ipynb](09_operational_decision_support.ipynb) verifies Toronto's study window and segment-year coverage, the disjoint rolling folds, retrospective threshold scenarios, and historical and simulated drift.

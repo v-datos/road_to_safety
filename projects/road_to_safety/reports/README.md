@@ -1,6 +1,6 @@
 # Report evidence and portfolio deliverables
 
-Updated November 4, 2026. Preparation, descriptive analysis, severity baselines, temporal calibration and the calibration transfer study are complete. The expanded `tree_comparison_v1` study is being implemented. Geographic presentation and the three final portfolio formats are pending. The [analysis plan](../docs/analysis_plan.md) tracks dependencies and acceptance evidence.
+Preparation, descriptive analysis, severity baselines, temporal calibration, the calibration transfer study, and the expanded `tree_comparison_v1` study are complete. The 2024 geographic comparison and the three portfolio formats are available below. The [analysis plan](../docs/analysis_plan.md) tracks dependencies and acceptance evidence.
 
 The acquisition/feasibility phase produced seven full-file record-quality tables and one cross-source benchmark comparison under `tables/`. Their methods, interpretation and limitations are in the [data-quality assessment](../docs/data_quality_assessment.md). Source-linked aggregate extracts and registries are in `data/reference/`, documented in the [source inventory](../docs/source_inventory.md).
 
@@ -17,7 +17,7 @@ The acquisition/feasibility phase produced seven full-file record-quality tables
 
 The older 2019 comparator is marked separately and excluded from selected-population totals. Raw-record missingness is not event-level feature availability. Counts, conditional severity proportions, person casualties and exposure rates must remain distinct.
 
-The existing analytical evidence includes 22 standalone figures across the EDA, severity baseline, temporal calibration and stress-test studies, together with fitted model artifacts and six executed notebooks. The 2024 provincial/territorial rate table and 2005–2024 national publication series are already acquired. Boundary acquisition, geographic joins, maps, intervention research and final presentation remain pending. Historical result documents retain their original experiment context.
+The existing analytical evidence includes 22 standalone figures across the EDA, severity baseline, temporal calibration and stress-test studies, together with fitted model artifacts and six executed notebooks. The 2024 provincial/territorial rate table and 2005–2024 national publication series are already acquired. The final portfolio uses the validated jurisdiction joins, maps and intervention research. Historical result documents retain their original experiment context.
 
 ## Prepared dataset validation
 
@@ -41,15 +41,15 @@ See [combined findings](../docs/descriptive_analysis.md) and [executed notebook]
 
 ## Expanded research and final presentation
 
-| Deliverable | Status on November 4, 2026 | Required evidence |
+| Deliverable | Status | Required evidence |
 | --- | --- | --- |
-| `tree_comparison_v1` | Implementation in progress | Six chronological development folds, Random Forest/LightGBM comparison with matching reference methods, reused 2020–2021 stress results, interpretation and independent validation |
-| Geographic comparison | Rates acquired, maps pending | Official boundaries, 13 validated jurisdiction joins, 2024 rate map/chart and source notes |
+| `tree_comparison_v1` | Complete | Six chronological development folds, Random Forest/LightGBM comparison with matching reference methods, reused 2020–2021 stress results, interpretation and independent validation |
+| Geographic comparison | Complete | Official boundaries, 13 validated jurisdiction joins, 2024 rate map/chart and source notes |
 | Technical portfolio | Complete | Executed comparison and synthesis notebooks, polished HTML, methods, findings, limitations and three to five externally supported recommendations |
 | Policy PDF | Complete | Six English pages, consistent figures/recommendations and complete visual review |
 | Public interactive story | Complete | Local static HTML, supported temporal year controls, 2024 map metric selection, accessible tables and responsive layout |
 
-The new presentations consume reviewed CSV/JSON summaries and retain counting units, periods, denominators, provenance and unknown categories. Every headline and chart must agree with its saved evidence table. The new model study will have a separately versioned protocol, environment, fitted artifacts and receipts. Its developmental rankings and reused retrospective stress performance will be clearly identified. Update this index with result links when each deliverable passes its acceptance checks.
+The new presentations consume reviewed CSV/JSON summaries and retain counting units, periods, denominators, provenance and unknown categories. Every headline and chart must agree with its saved evidence table. The model comparison has a versioned protocol and environment, fitted artifacts, and validation receipts. The report identifies developmental rankings and the reused retrospective stress results.
 
 ## Geographic comparison and portfolio
 

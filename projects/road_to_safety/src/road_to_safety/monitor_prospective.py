@@ -1,27 +1,25 @@
-"""Phase 4: Prospective Data Monitoring Pipeline (2022+ NCDB Ingestion & Out-of-Sample Drift).
+"""NCDB release discovery, validation and historical or prospective drift evaluation.
 
-Operational Status & Architecture:
-  - Implemented:
-      1. Open Government CKAN Catalog Scraper & Release Monitor (`check_ckan_catalog`) checking
-         Transport Canada's NCDB package (`1eb9eba7-71d1-4b30-9fb1-30cbdab7e63a`).
-      2. SHA-256 integrity verification of 1999-2021 releases and URL catalog tracking.
-      3. Automated Schema, Sentinel & Domain Validator (`validate_release_schema`) for incoming
-         prospective annual collision microdata.
-      4. Bounded new-release ingestion and scoring helper (`ingest_and_score_release`).
-      5. Covariate PSI/JSD & calibration O/E drift calculation (M0 vs. M2).
-      6. Synthetic release simulation verifying GREEN / AMBER / RED governance triggers.
-  - Research / Simulated:
-      2022-2023 synthetic stress batches (simulating post-pandemic rebound and sentinel dropouts).
-  - Pending:
-      Live Transport Canada 2022+ release ingestion (awaiting Transport Canada publication).
+The default run uses 2017–2021 evidence plus synthetic stress scenarios.
+The release CLI validates an annual post-2021 CSV and can score it with the
+exported fixed-split M0 and M2 research models.
 """
 from __future__ import annotations
 
 import argparse
+import csv
 from datetime import datetime, timezone
+from hashlib import sha256 as digest
+from io import StringIO
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import sys
+from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
 import urllib.request
 
 import duckdb
@@ -34,8 +32,13 @@ import pandas as pd
 from scipy.special import expit
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
 
-from .explore import DICTIONARY_DOMAINS, sha256
-from .typology_severity import P_USER_FEATURES, V_TYPE_FEATURES, compute_ece, fit_intercept_shift
+from .audit_data import COLUMNS, FRENCH, sha256
+from .explore import DICTIONARY_DOMAINS
+from .prepare_collisions import DOCUMENTED_DOMAINS
+from .typology_severity import (
+    FROZEN_MODELS, FROZEN_SCORING_PATH, P_USER_FEATURES, TYPOLOGY_PARQUET, V_TYPE_FEATURES,
+    collision_typologies_query, compute_ece, fit_intercept_shift, frozen_logits,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CKAN_PACKAGE_ID = "1eb9eba7-71d1-4b30-9fb1-30cbdab7e63a"
@@ -52,193 +55,195 @@ MANDATORY_NCDB_COLUMNS = [
 ]
 
 
-def validate_release_schema(
-    df: pd.DataFrame, expected_schema: dict | None = None
-) -> dict:
-    """Validate incoming annual collision microdata release against NCDB standards.
+def normalize_release(df: pd.DataFrame) -> pd.DataFrame:
+    aliases = dict(zip(FRENCH, COLUMNS))
+    df = df.rename(columns=lambda name: aliases.get(name.strip().upper(), name.strip().upper()))
+    if df.columns.has_duplicates:
+        raise ValueError("CSV contains duplicate fields after header normalization")
+    df = df.copy()
+    for field in MANDATORY_NCDB_COLUMNS:
+        if field in df:
+            df[field] = (df[field].astype("string").fillna("").str.strip().str.upper()
+                         .str.replace(r"^0+(?=[0-9]+$)", "", regex=True))
+    return df
 
-    Checks:
-      - Mandatory NCDB columns: C_YEAR, C_CASE, C_SEV, C_MNTH, C_WDAY, C_HOUR,
-        C_RCFG, C_WTHR, C_RSUR, C_RALN, C_TRAF, V_ID, V_TYPE, P_ID, P_USER.
-      - Domain codes against explore.DICTIONARY_DOMAINS.
-      - Corrupted keys, missing/null values, and schema anomalies.
 
-    Returns:
-      Validation report dict with status ('valid', 'anomalies_detected', 'invalid_schema'),
-      error counts, and column summary.
-    """
-    if expected_schema is None:
-        mandatory_cols = MANDATORY_NCDB_COLUMNS
-        domains = DICTIONARY_DOMAINS
-    else:
-        mandatory_cols = expected_schema.get("mandatory_columns", MANDATORY_NCDB_COLUMNS)
-        domains = expected_schema.get("domains", DICTIONARY_DOMAINS)
-
-    missing_cols = [c for c in mandatory_cols if c not in df.columns]
-    column_summary = {}
-    for col in df.columns:
-        column_summary[col] = {
-            "dtype": str(df[col].dtype),
-            "total_count": len(df),
-            "null_count": int(df[col].isna().sum()),
-            "unique_count": int(df[col].nunique(dropna=True)),
-        }
-
-    null_counts = {
-        col: int(df[col].isna().sum())
-        for col in mandatory_cols
-        if col in df.columns and df[col].isna().any()
+def validate_release_schema(df: pd.DataFrame, expected_schema: dict | None = None) -> dict:
+    """Check required fields, code domains, collision keys and within-event agreement."""
+    df = normalize_release(df)
+    schema = expected_schema or {}
+    mandatory = schema.get("mandatory_columns", MANDATORY_NCDB_COLUMNS)
+    domains = schema.get("domains", {**DICTIONARY_DOMAINS, **DOCUMENTED_DOMAINS, "C_SEV": {"1", "2"}})
+    missing = [field for field in mandatory if field not in df]
+    fields = [field for field in mandatory if field in df]
+    blanks = {field: int(df[field].fillna("").eq("").sum()) for field in fields}
+    bad_keys = {}
+    if "C_YEAR" in df:
+        bad_keys["C_YEAR"] = int((~df["C_YEAR"].str.fullmatch(r"1999|20[0-9]{2}")).sum())
+    if "C_CASE" in df:
+        cases = df["C_CASE"]
+        fits_bigint = cases.str.len().lt(19) | (cases.str.len().eq(19) & cases.le("9223372036854775807"))
+        bad_keys["C_CASE"] = int((~(cases.str.fullmatch(r"[1-9][0-9]*") & fits_bigint)).sum())
+    event_fields = ["C_SEV", *CONDITION_FEATURES]
+    conflicts = {}
+    if all(field in df for field in ["C_YEAR", "C_CASE", *event_fields]):
+        disagreement = df.groupby(["C_YEAR", "C_CASE"], sort=False)[event_fields].nunique().gt(1).sum()
+        conflicts = {field: int(n) for field, n in disagreement.items() if n}
+    out_of_domain = {}
+    for field in fields:
+        if field not in domains:
+            continue
+        invalid = df[field].ne("") & ~df[field].isin(domains[field])
+        if invalid.any():
+            out_of_domain[field] = {
+                "invalid_count": int(invalid.sum()),
+                "sample_invalid_codes": df.loc[invalid, field].drop_duplicates().head().tolist(),
+            }
+    counts = {
+        "missing_mandatory_columns": len(missing),
+        "null_values": sum(blanks.values()),
+        "corrupted_keys": sum(bad_keys.values()),
+        "out_of_domain_codes": sum(info["invalid_count"] for info in out_of_domain.values()),
+        "conflicting_event_fields": sum(conflicts.values()),
     }
-    total_nulls = sum(null_counts.values())
-
-    # Key corruption detection
-    corrupted_keys = 0
-    key_errors = []
-    if "C_YEAR" in df.columns:
-        year_s = df["C_YEAR"].astype(str).str.strip()
-        invalid_year = ~year_s.str.match(r"^(1999|20\d\d)$")
-        cy_count = int(invalid_year.sum())
-        if cy_count > 0:
-            corrupted_keys += cy_count
-            key_errors.append(f"C_YEAR invalid count: {cy_count}")
-    if "C_CASE" in df.columns:
-        case_s = df["C_CASE"].astype(str).str.strip()
-        invalid_case = ~case_s.str.match(r"^[0-9]+$") | (case_s == "0")
-        cc_count = int(invalid_case.sum())
-        if cc_count > 0:
-            corrupted_keys += cc_count
-            key_errors.append(f"C_CASE invalid count: {cc_count}")
-    for id_col in ["V_ID", "P_ID"]:
-        if id_col in df.columns:
-            id_s = df[id_col].astype(str).str.strip()
-            invalid_id = id_s.isna() | (id_s == "") | (id_s == "nan")
-            id_count = int(invalid_id.sum())
-            if id_count > 0:
-                corrupted_keys += id_count
-                key_errors.append(f"{id_col} empty/null count: {id_count}")
-
-    # Domain code validation against DICTIONARY_DOMAINS
-    out_of_domain_details = {}
-    total_out_of_domain = 0
-    for col in mandatory_cols:
-        if col in df.columns and col in domains:
-            allowed = domains[col]
-            val_s = df[col].astype(str).str.strip()
-            invalid_mask = (~val_s.isin(allowed)) & df[col].notna()
-            inv_cnt = int(invalid_mask.sum())
-            if inv_cnt > 0:
-                total_out_of_domain += inv_cnt
-                sample_inv = list(df.loc[invalid_mask, col].astype(str).unique()[:5])
-                out_of_domain_details[col] = {
-                    "invalid_count": inv_cnt,
-                    "sample_invalid_codes": sample_inv,
-                }
-
-    error_counts = {
-        "missing_mandatory_columns": len(missing_cols),
-        "null_values": total_nulls,
-        "corrupted_keys": corrupted_keys,
-        "out_of_domain_codes": total_out_of_domain,
-    }
-
-    if missing_cols or len(df) == 0:
-        status = "invalid_schema"
-    elif total_nulls > 0 or corrupted_keys > 0 or total_out_of_domain > 0:
-        status = "anomalies_detected"
-    else:
-        status = "valid"
-
     return {
-        "status": status,
+        "status": ("invalid_schema" if missing or df.empty else
+                   "anomalies_detected" if any(counts.values()) else "valid"),
         "total_rows": len(df),
         "total_columns": len(df.columns),
-        "missing_mandatory_columns": missing_cols,
-        "error_counts": error_counts,
-        "key_errors": key_errors,
-        "out_of_domain_details": out_of_domain_details,
-        "column_summary": column_summary,
+        "missing_mandatory_columns": missing,
+        "error_counts": counts,
+        "key_errors": {field: n for field, n in bad_keys.items() if n},
+        "blank_fields": {field: n for field, n in blanks.items() if n},
+        "conflicting_event_fields": conflicts,
+        "out_of_domain_details": out_of_domain,
     }
+
+
+def preserve_bytes(path: Path, payload: bytes) -> None:
+    """Publish complete bytes without replacing an existing capture."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        staged = Path(file.name)
+        try:
+            file.write(payload)
+            file.close()
+            try:
+                os.link(staged, path)
+            except FileExistsError:
+                if sha256(path) != digest(payload).hexdigest():
+                    raise ValueError(f"Existing capture has different bytes: {path}")
+        finally:
+            staged.unlink()
+
+
+def read_release_csv(payload: bytes) -> pd.DataFrame:
+    try:
+        text = payload.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = payload.decode("cp1252")
+    reader = csv.reader(StringIO(text), strict=True)
+    header = next(reader, [])
+    if not header or len(set(header)) != len(header):
+        raise ValueError("CSV requires a nonempty header with unique fields")
+    if any(len(row) != len(header) for row in reader if row):
+        raise ValueError("CSV has rows with a different number of fields than the header")
+    return normalize_release(pd.read_csv(StringIO(text), dtype=str, keep_default_na=False))
+
+
+def score_annual_release(raw: pd.DataFrame, root: Path) -> tuple[pd.DataFrame, dict, list[dict], str]:
+    model_path = root / FROZEN_SCORING_PATH
+    payload = model_path.read_bytes()
+    model_hash = digest(payload).hexdigest()
+    manifest = json.loads(model_path.with_name("manifest.json").read_text())
+    if manifest.get("frozen_scoring_sha256") != model_hash:
+        raise ValueError("Frozen scoring model checksum disagrees with its fitting manifest")
+    bundle = json.loads(payload)
+    if bundle.get("version") != 1:
+        raise ValueError("Unsupported frozen typology model version")
+    ref_path = root / TYPOLOGY_PARQUET
+    if sha256(ref_path) != bundle["inputs"]["typology_parquet_sha256"]:
+        raise ValueError("Historical typology data do not match the frozen scoring model")
+    with duckdb.connect() as con:
+        con.register("raw_rows", raw)
+        event_fields = ", ".join(f"min({field}) AS {field}" for field in CONDITION_FEATURES)
+        scored = con.execute(f"""
+            WITH events AS (
+                SELECT C_YEAR, C_CASE, min(C_SEV) = '1' AS is_fatal, {event_fields}
+                FROM raw_rows GROUP BY C_YEAR, C_CASE
+            )
+            SELECT events.*, t.* EXCLUDE (C_YEAR, C_CASE)
+            FROM events JOIN ({collision_typologies_query()}) t USING (C_YEAR, C_CASE)
+            ORDER BY CAST(C_CASE AS BIGINT)
+        """).df()
+        ref = con.execute(
+            "SELECT * FROM read_parquet(?) WHERE CAST(C_YEAR AS INTEGER) IN (SELECT unnest(?))",
+            [str(ref_path), bundle["drift_reference_years"]],
+        ).df()
+    if ref.empty:
+        raise ValueError("Frozen score evaluation requires historical reference collisions")
+    for name in FROZEN_MODELS:
+        model = bundle["models"][name]
+        logits = frozen_logits(scored, model)
+        scored[f"p_{name}"] = expit(logits)
+        scored[f"p_{name}_recal"] = expit(logits + model["calibration_delta"])
+    domains = bundle["models"][FROZEN_MODELS[0]]["categorical"]
+    summary, drift = evaluate_release_drift(ref, scored, str(raw["C_YEAR"].iloc[0]), domains)
+    return scored, summary, drift, model_hash
 
 
 def ingest_and_score_release(
     csv_path: Path,
-    model_weights: dict | None = None,
+    root: Path = PROJECT_ROOT,
     out_dir: Path | None = None,
-    recalibration_delta: float = 0.0,
-    expected_schema: dict | None = None,
-    encoding: str = "utf-8",
+    *,
+    validate_only: bool = False,
+    expected_year: int | None = None,
+    resource: dict | None = None,
 ) -> tuple[dict, pd.DataFrame]:
-    """Bounded prospective ingestion workflow.
-
-    Demonstrates the production sequence:
-      1. Validate schema against NCDB dictionary standards.
-      2. Capture receipt (SHA-256 fingerprint, timestamps, validation status).
-      3. Score prospective records with calibrated model weights.
-    """
-    csv_path = Path(csv_path)
-    if not csv_path.exists():
-        raise FileNotFoundError(f"Prospective release file not found: {csv_path}")
-
-    file_sha256 = sha256(csv_path)
-
-    try:
-        df = pd.read_csv(csv_path, dtype=str, encoding=encoding)
-    except UnicodeDecodeError:
-        df = pd.read_csv(csv_path, dtype=str, encoding="latin1")
-
-    validation = validate_release_schema(df, expected_schema=expected_schema)
-    if validation["status"] == "invalid_schema":
-        receipt = {
-            "ingested_at_utc": datetime.now(timezone.utc).isoformat(),
-            "csv_path": str(csv_path),
-            "sha256": file_sha256,
-            "status": "REJECTED_INVALID_SCHEMA",
-            "validation": validation,
-        }
-        return receipt, df
-
-    # Scoring prospective records
-    scored_df = df.copy()
-    if model_weights is not None:
-        intercept = float(model_weights.get("intercept", -4.0))
-        coefs = model_weights.get("coefficients", {})
-        logits = np.full(len(scored_df), intercept, dtype=float)
-        for feat, w in coefs.items():
-            if feat in scored_df.columns:
-                val = pd.to_numeric(scored_df[feat], errors="coerce").fillna(0.0).to_numpy()
-                logits += val * float(w)
-        p_raw = expit(logits)
-        p_recal = expit(logits + recalibration_delta)
-        scored_df["p_severity_uncal"] = p_raw
-        scored_df["p_severity_recal"] = p_recal
-    elif (PROJECT_ROOT / "reports/tables/typology_odds_ratios.csv").exists():
-        or_df = pd.read_csv(PROJECT_ROOT / "reports/tables/typology_odds_ratios.csv")
-        coef_map = dict(zip(or_df["feature"], or_df["coefficient_log_odds"]))
-        logits = np.full(len(scored_df), -4.17, dtype=float)
-        for feat, beta in coef_map.items():
-            if feat in scored_df.columns:
-                val = pd.to_numeric(scored_df[feat], errors="coerce").fillna(0.0).to_numpy()
-                logits += val * float(beta)
-        scored_df["p_severity_uncal"] = expit(logits)
-        scored_df["p_severity_recal"] = expit(logits + recalibration_delta)
-
+    """Preserve and validate one annual CSV before applying the frozen models."""
+    payload = csv_path.read_bytes()
+    source_hash = digest(payload).hexdigest()
+    directory = (out_dir or root / "data/derived/monitoring/receipts") / source_hash
+    capture = directory / "source.csv"
+    preserve_bytes(capture, payload)
     receipt = {
         "ingested_at_utc": datetime.now(timezone.utc).isoformat(),
-        "csv_path": str(csv_path),
-        "sha256": file_sha256,
-        "rows_ingested": len(df),
-        "status": "INGESTED_AND_SCORED" if "p_severity_uncal" in scored_df.columns else "INGESTED_VALIDATED",
-        "validation": validation,
+        "source_name": csv_path.name,
+        "source_capture": "source.csv",
+        "sha256": source_hash,
+        "expected_year": expected_year,
+        "resource": resource,
+        "monitor_code_sha256": sha256(Path(__file__)),
+        "typology_code_sha256": sha256(Path(__file__).with_name("typology_severity.py")),
     }
-
-    if out_dir is not None:
-        out_dir = Path(out_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        receipt_path = out_dir / f"{csv_path.stem}_ingestion_receipt.json"
-        receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
-
-    return receipt, scored_df
-
+    scored = pd.DataFrame()
+    try:
+        raw = read_release_csv(payload)
+        validation = validate_release_schema(raw)
+        years = sorted(set(raw["C_YEAR"])) if "C_YEAR" in raw else []
+        year = int(years[0]) if len(years) == 1 and re.fullmatch(r"20[0-9]{2}", years[0]) else None
+        receipt.update(validation=validation, year=year, years_in_file=years, raw_rows=len(raw))
+        if validation["status"] != "valid":
+            receipt["status"] = "REJECTED_SCHEMA"
+        elif year is None or year < 2022 or (expected_year is not None and expected_year != year):
+            receipt["status"] = "REJECTED_YEAR"
+        elif validate_only:
+            receipt["status"] = "INGESTED_VALIDATED"
+        else:
+            scored, summary, drift, model_hash = score_annual_release(raw, root)
+            receipt.update(
+                status="INGESTED_AND_SCORED", frozen_scoring_sha256=model_hash,
+                summary_metrics=summary, feature_drift=drift,
+            )
+    except (UnicodeError, csv.Error, pd.errors.ParserError, ValueError) as exc:
+        receipt.update(status="REJECTED", error=str(exc))
+    except (FileNotFoundError, KeyError) as exc:
+        receipt.update(status="SCORING_UNAVAILABLE", error=str(exc))
+    receipt_bytes = (json.dumps(receipt, indent=2, allow_nan=False) + "\n").encode()
+    receipt_path = directory / f"receipt-{digest(receipt_bytes).hexdigest()[:16]}.json"
+    preserve_bytes(receipt_path, receipt_bytes)
+    return {**receipt, "receipt_path": str(receipt_path)}, scored
 
 
 def check_ckan_catalog(root: Path, online: bool = False) -> dict:
@@ -255,8 +260,10 @@ def check_ckan_catalog(root: Path, online: bool = False) -> dict:
             req = urllib.request.Request(CKAN_API_URL, headers={"User-Agent": "road_to_safety_monitor/1.0"})
             with urllib.request.urlopen(req, timeout=15) as resp:
                 catalog_payload = json.loads(resp.read().decode("utf-8"))
+            if not catalog_payload.get("success") or not isinstance(catalog_payload.get("result", {}).get("resources"), list):
+                raise ValueError("Invalid CKAN catalog response")
             fetch_mode = "live_ckan_api"
-        except Exception as exc:
+        except (OSError, ValueError) as exc:
             catalog_payload = json.loads(snapshot_path.read_text())
             fetch_mode = f"offline_snapshot_fallback ({type(exc).__name__})"
     else:
@@ -271,7 +278,7 @@ def check_ckan_catalog(root: Path, online: bool = False) -> dict:
         name = res.get("name", "")
         url = res.get("url", "")
         fmt = str(res.get("format", "")).upper()
-        year_matches = [int(y) for y in re.findall(r"\b(1999|20[0-2]\d)\b", f"{name} {url}")]
+        year_matches = sorted(set(map(int, re.findall(r"(?<![0-9])(1999|20[0-9]{2})(?![0-9])", f"{name} {url}"))))
         post_2021 = [y for y in year_matches if y >= 2022]
 
         if rid not in known_ids:
@@ -302,7 +309,11 @@ def check_ckan_catalog(root: Path, online: bool = False) -> dict:
         "new_untracked_resources_count": len(new_releases),
         "post_2021_microdata_releases_detected": len(post_2021_candidates),
         "post_2021_candidates": post_2021_candidates,
-        "ingestion_status": "READY_WAITING_FOR_TC_2022_RELEASE" if not post_2021_candidates else "NEW_RELEASE_AVAILABLE",
+        "ingestion_status": (
+            "NEW_RELEASE_CANDIDATES" if post_2021_candidates else
+            "NO_CANDIDATE_IN_LIVE_CATALOG" if fetch_mode == "live_ckan_api" else
+            "NO_CANDIDATE_IN_SAVED_SNAPSHOT"
+        ),
     }
 
 
@@ -322,7 +333,7 @@ def evaluate_release_drift(
     ref_df: pd.DataFrame,
     cur_df: pd.DataFrame,
     release_label: str,
-    domains: dict[str, list[str]],
+    domains: dict[str, list[str] | dict[str, float]],
 ) -> tuple[dict, list[dict]]:
     """Compute covariate PSI/JSD, sentinel shifts, and M0/M2 calibration drift for a single release."""
     feature_drift_rows = []
@@ -375,6 +386,7 @@ def evaluate_release_drift(
 
     # 3. Outcome & Model Calibration Drift (M0 vs M2)
     y = cur_df["is_fatal"].to_numpy(dtype=int)
+    both_outcomes = len(np.unique(y)) == 2
     obs_prev = float(y.mean())
     ref_prev = float(ref_df["is_fatal"].mean())
 
@@ -394,15 +406,18 @@ def evaluate_release_drift(
 
     # Governance alert rule
     abs_oe_err = abs(oe_m2 - 1.0)
-    if abs_oe_err >= 0.15 or max_psi_row["psi"] >= 0.25 or max_sentinel_delta_pp >= 5.0:
+    if not both_outcomes:
+        alert_level = "INSUFFICIENT_OUTCOMES"
+        recommended_action = "Calibration review requires examples of both severity classes"
+    elif abs_oe_err >= 0.15 or max_psi_row["psi"] >= 0.25 or max_sentinel_delta_pp >= 5.0:
         alert_level = "RED"
-        recommended_action = "Quarantine uncalibrated scores; apply rolling intercept recalibration & audit jurisdiction sentinel shifts"
+        recommended_action = "Review calibration, source integrity and sentinel changes before further evaluation"
     elif abs_oe_err >= 0.08 or max_psi_row["psi"] >= 0.10 or max_sentinel_delta_pp >= 2.5:
         alert_level = "AMBER"
-        recommended_action = "Apply prior-year intercept recalibration update; monitor covariate shifts"
+        recommended_action = "Review calibration and compare changes in the recorded features"
     else:
         alert_level = "GREEN"
-        recommended_action = "Retain production model weights; within normal operating envelope"
+        recommended_action = "Within the historical research alert limits"
 
     summary = {
         "release": release_label,
@@ -416,15 +431,15 @@ def evaluate_release_drift(
         "m0_oe_ratio": round(oe_m0, 4),
         "m2_oe_ratio": round(oe_m2, 4),
         "m2_recal_oe_ratio": round(oe_m2_recal, 4),
-        "m0_intercept_drift_log_odds": round(delta_alpha_m0, 4),
-        "m2_intercept_drift_log_odds": round(delta_alpha_m2, 4),
+        "m0_intercept_drift_log_odds": round(delta_alpha_m0, 4) if both_outcomes else None,
+        "m2_intercept_drift_log_odds": round(delta_alpha_m2, 4) if both_outcomes else None,
         "m0_ece": round(compute_ece(y, p_m0), 5),
         "m2_ece": round(compute_ece(y, p_m2), 5),
         "m2_recal_ece": round(compute_ece(y, p_m2_recal), 5),
-        "m0_roc_auc": round(float(roc_auc_score(y, p_m0)), 4),
-        "m2_roc_auc": round(float(roc_auc_score(y, p_m2)), 4),
-        "m0_pr_auc": round(float(average_precision_score(y, p_m0)), 4),
-        "m2_pr_auc": round(float(average_precision_score(y, p_m2)), 4),
+        "m0_roc_auc": round(float(roc_auc_score(y, p_m0)), 4) if both_outcomes else None,
+        "m2_roc_auc": round(float(roc_auc_score(y, p_m2)), 4) if both_outcomes else None,
+        "m0_pr_auc": round(float(average_precision_score(y, p_m0)), 4) if both_outcomes else None,
+        "m2_pr_auc": round(float(average_precision_score(y, p_m2)), 4) if both_outcomes else None,
         "m0_log_loss": round(float(log_loss(y, p_m0, labels=[0, 1])), 5),
         "m2_log_loss": round(float(log_loss(y, p_m2, labels=[0, 1])), 5),
         "m2_recal_log_loss": round(float(log_loss(y, p_m2_recal, labels=[0, 1])), 5),
@@ -612,6 +627,61 @@ def run(root: Path | None = None, online: bool = False) -> dict:
     (out_dir / "prospective_monitor_report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"catalog_status": catalog_status["ingestion_status"], "releases_evaluated": len(release_summaries)}, indent=2))
     return report
+
+
+def release_main(default_root: Path = PROJECT_ROOT) -> int:
+    parser = argparse.ArgumentParser(description="Prospective NCDB Microdata Ingestion")
+    parser.add_argument("--root", type=Path, default=default_root, help="Road to Safety project directory")
+    parser.add_argument("--out-dir", type=Path, help="Directory for source captures and receipts")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--input-file", type=Path, help="Incoming annual NCDB CSV in English or French")
+    mode.add_argument("--download", action="store_true", help="Download a candidate CSV from the live CKAN catalog")
+    mode.add_argument("--simulate-synthetic", action="store_true", help="Run historical and synthetic drift scenarios")
+    parser.add_argument("--online", action="store_true", help="Check the live CKAN catalog")
+    parser.add_argument("--resource-id", help="Select a CSV candidate when several appear in the catalog")
+    parser.add_argument("--year", type=int, help="Require the specified year in an input file")
+    parser.add_argument("--validate-only", action="store_true", help="Preserve and validate the CSV without model scoring")
+    args = parser.parse_args()
+    root = args.root.resolve()
+    try:
+        if args.simulate_synthetic:
+            run(root, online=args.online)
+            return 0
+        if args.input_file:
+            receipt, _ = ingest_and_score_release(
+                args.input_file, root, args.out_dir, expected_year=args.year, validate_only=args.validate_only
+            )
+        else:
+            catalog = check_ckan_catalog(root, online=args.online or args.download)
+            if not args.download:
+                print(json.dumps(catalog, indent=2))
+                return int(args.online and catalog["fetch_mode"] != "live_ckan_api")
+            if catalog["fetch_mode"] != "live_ckan_api":
+                raise ValueError("A live CKAN response is required to download a release")
+            candidates = [r for r in catalog["post_2021_candidates"]
+                          if r["format"] == "CSV" and len(r["years"]) == 1
+                          and (not args.resource_id or args.resource_id == r["resource_id"])
+                          and (args.year is None or args.year == r["years"][0])]
+            if not candidates:
+                raise ValueError("No matching annual CSV in the live CKAN catalog")
+            if len(candidates) != 1:
+                raise ValueError("Select the intended CSV with --resource-id after listing candidates with --online")
+            resource = candidates[0]
+            if urlparse(resource["url"]).scheme != "https":
+                raise ValueError("The CKAN resource must have an HTTPS download URL")
+            with TemporaryDirectory() as directory:
+                csv_path = Path(directory) / "release.csv"
+                with urllib.request.urlopen(resource["url"], timeout=30) as response, csv_path.open("wb") as file:
+                    shutil.copyfileobj(response, file)
+                receipt, _ = ingest_and_score_release(
+                    csv_path, root, args.out_dir, expected_year=resource["years"][0],
+                    validate_only=args.validate_only, resource=resource,
+                )
+        print(json.dumps(receipt, indent=2, allow_nan=False))
+        return int(not receipt["status"].startswith("INGESTED_"))
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

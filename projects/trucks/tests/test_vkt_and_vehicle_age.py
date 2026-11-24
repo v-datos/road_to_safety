@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import csv
 import math
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import duckdb
@@ -24,6 +26,13 @@ from truck_collisions.analyze_vkt_sensitivity import (
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+FIXTURES_ONLY = os.environ.get("COLLISIONS_FIXTURES_ONLY") == "1"
+
+
+def report_root(test_case: unittest.TestCase) -> Path:
+    root = Path(test_case.enterContext(TemporaryDirectory()))
+    (root / "data").symlink_to(PROJECT_ROOT / "data", target_is_directory=True)
+    return root
 
 
 class VktSensitivityTests(unittest.TestCase):
@@ -58,12 +67,13 @@ class VktSensitivityTests(unittest.TestCase):
         )
 
     @unittest.skipUnless(
-        (PROJECT_ROOT / "data/derived/ncdb/collisions.parquet").exists()
+        not FIXTURES_ONLY and (PROJECT_ROOT / "data/derived/ncdb/collisions.parquet").exists()
         and (PROJECT_ROOT / "data/reference/tractor_exposure_candidates.csv").exists(),
         "Derived collision dataset and exposure candidate CSV required",
     )
     def test_vkt_sensitivity_outputs_and_reconciliation(self) -> None:
-        summary = run_vkt_sensitivity_analysis(PROJECT_ROOT)
+        root = report_root(self)
+        summary = run_vkt_sensitivity_analysis(root)
         self.assertEqual(
             summary["decision_gate"],
             "model_normalized_historical_sensitivity_only_not_approved_as_primary_national_risk_rate",
@@ -71,9 +81,9 @@ class VktSensitivityTests(unittest.TestCase):
         self.assertEqual(summary["annual_rows"], 42)
         self.assertEqual(summary["summary_rows"], 114)
 
-        annual_path = PROJECT_ROOT / "reports/tables/vkt_sensitivity_annual.csv"
-        summary_path = PROJECT_ROOT / "reports/tables/vkt_sensitivity_summary.csv"
-        figure_path = PROJECT_ROOT / "reports/figures/vkt_model_normalized_sensitivity.png"
+        annual_path = root / "reports/tables/vkt_sensitivity_annual.csv"
+        summary_path = root / "reports/tables/vkt_sensitivity_summary.csv"
+        figure_path = root / "reports/figures/vkt_model_normalized_sensitivity.png"
         doc_path = PROJECT_ROOT / "docs/model_normalized_vkt_sensitivity.md"
 
         for p in (annual_path, summary_path, figure_path, doc_path):
@@ -195,20 +205,21 @@ class VehicleAgeTests(unittest.TestCase):
         self.assertAlmostEqual(se[1], expected_se, places=5)
 
     @unittest.skipUnless(
-        (PROJECT_ROOT / "data/derived/casualties/record_alternatives.parquet").exists()
+        not FIXTURES_ONLY and (PROJECT_ROOT / "data/derived/casualties/record_alternatives.parquet").exists()
         and (PROJECT_ROOT / "data/derived/ncdb/road_tractor_collisions.parquet").exists(),
         "Derived casualty and road-tractor collision Parquet tables required",
     )
     def test_vehicle_age_outputs_and_reconciliation(self) -> None:
-        summary = run_vehicle_age_analysis(PROJECT_ROOT)
+        root = report_root(self)
+        summary = run_vehicle_age_analysis(root)
         self.assertEqual(summary["total_tractor_vehicles_1999_2021"], 86154)
         self.assertEqual(summary["total_tractor_events_1999_2021"], 80540)
         self.assertEqual(summary["total_tractor_events_2012_2021"], 29496)
 
-        audit_path = PROJECT_ROOT / "reports/tables/vehicle_age_audit.csv"
-        cohort_path = PROJECT_ROOT / "reports/tables/vehicle_age_severity_cohorts.csv"
-        multi_path = PROJECT_ROOT / "reports/tables/vehicle_age_multi_tractor_sensitivity.csv"
-        figure_path = PROJECT_ROOT / "reports/figures/vehicle_age_conditional_severity.png"
+        audit_path = root / "reports/tables/vehicle_age_audit.csv"
+        cohort_path = root / "reports/tables/vehicle_age_severity_cohorts.csv"
+        multi_path = root / "reports/tables/vehicle_age_multi_tractor_sensitivity.csv"
+        figure_path = root / "reports/figures/vehicle_age_conditional_severity.png"
         doc_path = PROJECT_ROOT / "docs/vehicle_age_severity.md"
 
         for p in (audit_path, cohort_path, multi_path, figure_path, doc_path):

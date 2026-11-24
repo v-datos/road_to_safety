@@ -29,7 +29,7 @@ The observed case key is consistent within each selected release but undocumente
 | `docs/` | Plan, contracts, source inventory, acquisition notes and quality/feasibility assessments |
 | `src/road_to_safety/` | Acquisition, preparation, audits, descriptive analysis, independent reconciliation, and the 4-phase operational decision-support suite (`corridor_pilot`, `typology_severity`, `operational_triage`, `monitor_prospective`) |
 | `notebooks/` | Nine executed audit/analysis/model/synthesis/operational-decision-support notebooks |
-| `tests/` | Sixty-nine focused regression and operational action-plan tests |
+| `tests/` | Fixture tests and full-data verification |
 | `reports/tables/` | Audit, preparation, validation and descriptive evidence tables |
 | `reports/figures/` | Descriptive, baseline-model and temporal-calibration figures |
 | `models/` | Original model card and versioned calibration experiment card; local fitted artifacts in data/derived |
@@ -101,22 +101,27 @@ The completed comparison includes 120 tree fits and 12 matching baseline fits. L
 
 See the [model card](models/tree_comparison_v1_card.md), [comparison notebook](notebooks/07_tree_comparison_v1.ipynb), [synthesis notebook](notebooks/08_portfolio_synthesis.ipynb) and [portfolio verification](docs/portfolio_validation.md).
 
-## Operational Decision-Support Action Plan (Phases 1–4)
+## Corridor, severity and release studies
 
-The four phases are implemented as **retrospective research prototypes**; none is validated for operational deployment. Capability status:
+| Study | Current evidence |
+| --- | --- |
+| Toronto corridor screening | The 2006–2023 window contains 6,909 KSI collisions. The pooled screening estimate is 4.464 KSI collisions per 100 million motor-vehicle km estimated from short counts. Only 627 linked collisions have a count on the same segment and year. |
+| National typology severity | Adding recorded road-user and vehicle flags lifts 2020–2021 ROC-AUC from 0.6958 to 0.7628. Rolling training, calibration and test years are separate. Fold reuse requires matching data, protocol, code and output checksums. |
+| Threshold scenarios | The fixed-split scores show how precision, recall and alert volume change with assumed error costs. The intake proxy uses fields from completed collision reports. Real call-intake evaluation requires linked call records and independently validated outcomes. |
+| Release monitoring | Historical and simulated drift checks, plus an annual NCDB CSV validator and fixed-model scorer. The annual file workflow has passed synthetic tests. Evaluation on a published post-2021 file awaits an eligible release. |
 
-| Phase | Implemented | Simulated / research scenario | Pending before operational use |
-| --- | --- | --- | --- |
-| 1 · Corridor linkage | Toronto snapping, exposure-proxy SPF/EB screening, count-coverage audit, ranking sensitivity | — | Annualized (seasonal/day-of-week adjusted) exposure; second jurisdiction |
-| 2 · Typology severity | Fixed-split and rolling evaluation with disjoint training/calibration years | — | Prospective validation on 2022+ records |
-| 3 · Tiered triage | Cost-ratio operating points on 2020–2021 retrospective test | All tiers and subgroup curves (post-crash predictors) | Decision owner, prediction time and dispatch-available inputs |
-| 4 · Monitoring | CKAN metadata check, checksum verification, `validate_release_schema`, historical PSI/O-E drift | 2022–2023 synthetic stress batches | Live ingestion and scoring of a published 2022+ release |
+See the [applied research results](docs/operational_action_plan_results.md), [model card](models/typology_and_corridor_card.md) and [executed notebook](notebooks/09_operational_decision_support.ipynb).
 
-Run `make verify` (portable fixture tests) or `make verify-full` (requires local data; see [tests/README](tests/README.md)).
+### Annual release workflow
 
-1. **Phase 1 — Corridor-Level Pilot Linkage (`road_to_safety.corridor_pilot`)**: Joins 7,673 City of Toronto KSI collisions (2006–2023) to 50,083 Centreline road segments and 45,043 AADT traffic count studies (`14,410` monitored segments; `104.44B` VKT exposure-proxy screening estimate) alongside `7,911` Quebec MTQ highway sections. Audits short-duration count temporal coverage (median 72h, FHWA TMG caveats) and demonstrates high corridor EB ranking stability (Spearman $\rho = 0.982$ under 2006–2023 collision-window constraints). Fits offset-adjusted Poisson and Negative Binomial ($\alpha = 0.7749$) Safety Performance Functions (`4.706` KSI / $10^8$ VKT; `0.636` fatal / $10^8$ VKT) and ranks priority corridors via Empirical Bayes (EB) shrinkage.
-2. **Phase 2 — Road-User & Vehicle Typologies (`road_to_safety.typology_severity`)**: Reintroduces person-level `P_USER` and vehicle-level `V_TYPE` across all `2,949,846` canonical NCDB collisions (`1999–2021`). Boosts out-of-time 2020–2021 test **ROC-AUC from `0.6958` to `0.7628` (+6.70 pp)** and **PR-AUC from `4.15%` to `7.47%` (+80.0% relative lift)** while lowering log-loss from `0.09276` to `0.08802` (-5.11%). Isolates adjusted fatality odds ratios for road tractors (`5.99x`), unit heavy trucks (`3.17x`), pedestrians (`2.69x`), and heavy-freight $\times$ VRU collisions (`2.54x` interaction; `12.46%` unadjusted fatality rate).
-3. **Phase 3 — Operational Threshold Tuning & Tiered Triage (`road_to_safety.operational_triage`)**: Replaces the flat 80% recall heuristic (`55.94%` flagged, `2.89%` precision) with cost-utility / Vickers-Elkin Net Benefit curves and a **3-Tier Operational Triage Architecture** (`Tier 1 Critical 10:1` at `14.27%` precision / `14.24x` relative risk; `Tier 2 Priority 25:1` at `7.26%` precision / `34.46%` recall; `Tier 3 Watchlist 50:1` cutting false alarms by half while capturing `63.50%` of fatalities) plus `non_intersection_uncontrolled_or_freight` vs. `urban_intersection_vru` research-scenario curves. These are retrospective severity thresholds built on post-crash fields; they are not operational dispatch protocols.
-4. **Phase 4 — Prospective Data Monitoring Pipeline (`road_to_safety.monitor_prospective`)**: Implements Open Canada CKAN metadata checks (`1eb9eba7-71d1-4b30-9fb1-30cbdab7e63a`), checksum verification, `validate_release_schema`, covariate Population Stability Index (`PSI`), and calibration (`O/E`, $\Delta \alpha$, `ECE`) alert rules (`GREEN` / `AMBER` / `RED`), evaluated on 2017–2021 history and synthetic 2022–2023 batches. Live ingestion and scoring of a published 2022+ release is pending.
+From this project directory, use the pinned Python environment.
 
-Inspect the [operational action plan results](docs/operational_action_plan_results.md), [operational model card](models/typology_and_corridor_card.md), and [executed ninth notebook](notebooks/09_operational_decision_support.ipynb).
+```bash
+.venv/bin/python scripts/ingest_new_release.py --online
+.venv/bin/python scripts/ingest_new_release.py --input-file /path/to/annual.csv --year 2022 --validate-only
+.venv/bin/python scripts/ingest_new_release.py --input-file /path/to/annual.csv --year 2022
+```
+
+Replace the path and year with the actual release details. The script accepts a single annual English or French NCDB CSV for 2022 onward. To fetch an eligible CSV listed by a live catalog check, use `--download --resource-id ID`. Validation errors return a nonzero exit status. Captures and JSON receipts are stored locally under `data/derived/monitoring/receipts/<source-sha256>/`. `--simulate-synthetic` runs the historical comparison and two separately labelled stress scenarios.
+
+For scoring, first run `.venv/bin/python -m road_to_safety.typology_severity` on the prepared historical data. Scoring uses the coefficients and calibration shifts from the fixed 1999–2016 models and the checksum-verified typology table for the 2017–2018 drift reference. Use `--validate-only` when the historical model or reference is unavailable.

@@ -55,7 +55,7 @@ def extract_data():
     # 4. Decomposition
     data["decomp_totals"] = read_csv(REPORTS_DIR / "decomposition" / "totals.csv")
     raw_decomp_cats = read_csv(REPORTS_DIR / "decomposition" / "category_contributions.csv")
-    data["decomp_cats"] = [r for r in raw_decomp_cats if r.get("source") == "active" and r.get("scenario") == "primary"]
+    data["decomp_cats"] = [r for r in raw_decomp_cats if r.get("source") == "active" and r.get("scenario") == "primary" and r.get("subset") == "observed"]
 
     # 5. Tables: VKT & Vehicle Age
     data["vkt_annual"] = read_csv(REPORTS_DIR / "tables" / "vkt_sensitivity_annual.csv")
@@ -72,6 +72,22 @@ def extract_data():
 
 def generate_html(data):
     json_data = json.dumps(data)
+    annual = [r for r in data["trends_annual"] if r["group"] == "road_tractor" and r["subset"] == "observed"]
+    counts = {r["year"]: int(r["casualty_collisions"]) for r in annual}
+    first_count, last_count = counts["1999"], counts["2021"]
+    decline = (first_count - last_count) / first_count
+    pooled_deaths = {
+        r["road_user_group"]: int(r["count"])
+        for r in data["cas_pooled"]
+        if (r["start_year"], r["end_year"], r["measure"], r["record_scenario"]) == ("2012", "2021", "deaths", "low")
+    }
+    total_deaths = sum(pooled_deaths.values())
+    other_deaths = pooled_deaths["other_motor_vehicle_occupant"]
+    tractor_deaths = pooled_deaths["tractor_occupant"]
+    vulnerable_deaths = sum(pooled_deaths[group] for group in ("pedestrian", "cyclist", "motorcyclist"))
+    older = next(r for r in data["age_cohorts"] if r["period"] == "2012_2021" and r["age_cohort"] == "16_plus_years")
+    older_odds = float(older["adjusted_or_vs_0_to_2_years"])
+    older_ci = f'{float(older["adjusted_or_95_ci_low"]):.3f}–{float(older["adjusted_or_95_ci_high"]):.3f}'
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -747,7 +763,7 @@ def generate_html(data):
             </div>
             <h3 style="font-size: 17px; font-weight: 700; color: #fff; margin-bottom: 8px;">Did semi collisions increase, and why did fatal share rise?</h3>
             <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.55;">
-              Annual road-tractor casualty collisions <strong>declined 46.5%</strong> from 4,186 in 1999 to 2,240 in 2021. However, because non-fatal injury collisions fell faster than fatal collisions, the <strong>conditional fatal share rose from 6.13% (2012–2016) to 6.96% (2017–2021)</strong>. This rise reflects faster declines in minor injury recording rather than increased physical crash lethality.
+              Annual road-tractor casualty collisions <strong>declined {decline:.1%}</strong> from {first_count:,} in 1999 to {last_count:,} in 2021. However, because non-fatal injury collisions fell faster than fatal collisions, the <strong>conditional fatal share rose from 6.13% (2012–2016) to 6.96% (2017–2021)</strong>.
             </p>
           </div>
 
@@ -759,7 +775,7 @@ def generate_html(data):
             </div>
             <h3 style="font-size: 17px; font-weight: 700; color: #fff; margin-bottom: 8px;">Who is harmed in road-tractor collisions?</h3>
             <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.55;">
-              Severe harm is heavily asymmetric. In the 2012–2021 historical decade, <strong>1,581 out of 2,206 identified fatalities (71.7%)</strong> occurred in other motor vehicles (passenger cars, light trucks, vans). Tractor occupants accounted for only <strong>15.6%</strong> of deaths (344 fatalities), while pedestrians, bicyclists, and motorcyclists accounted for <strong>12.7%</strong>.
+              Severe harm is heavily asymmetric. In the 2012–2021 historical decade, <strong>{other_deaths:,} of {total_deaths:,} recorded deaths ({other_deaths / total_deaths:.1%})</strong> occurred in other motor vehicles (passenger cars, light trucks, vans). Tractor occupants accounted for <strong>{tractor_deaths / total_deaths:.1%}</strong> ({tractor_deaths:,} deaths). Pedestrians, cyclists and motorcyclists accounted for <strong>{vulnerable_deaths / total_deaths:.1%}</strong> ({vulnerable_deaths:,} deaths). Figures use the lower record-resolution scenario.
             </p>
           </div>
 
@@ -771,7 +787,7 @@ def generate_html(data):
             </div>
             <h3 style="font-size: 17px; font-weight: 700; color: #fff; margin-bottom: 8px;">Do collisions track freight distance traveled?</h3>
             <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.55;">
-              Normalizing observed events against Transport Canada Table 10 modeled freight distance shows that <strong>casualty collisions per billion modeled VKT fell 25.5% pre-pandemic (89.9 → 67.0)</strong> and <strong>44.5% overall (89.9 → 49.9)</strong> by 2021. Fatal events per billion VKT fell <strong>34.7% (5.67 → 3.71)</strong>, demonstrating improved safety per distance traveled.
+              Normalizing observed events against Transport Canada Table 10 modeled freight distance shows that <strong>casualty collisions per billion modeled VKT fell 25.5% pre-pandemic (89.9 → 67.0)</strong> and <strong>44.5% overall (89.9 → 49.9)</strong> by 2021. Fatal events per billion VKT fell <strong>34.7% (5.67 → 3.71)</strong>, using Table 10 as a modeled exposure proxy for historical sensitivity.
             </p>
           </div>
 
@@ -783,7 +799,7 @@ def generate_html(data):
             </div>
             <h3 style="font-size: 17px; font-weight: 700; color: #fff; margin-bottom: 8px;">Are older road tractors more deadly?</h3>
             <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.55;">
-              The data disproves the hypothesis that older trucks cause higher fatality rates. Controlling for road alignment, configuration, weather, month, and hour, tractors aged <strong>16+ years</strong> exhibit a <strong>statistically significantly lower adjusted Odds Ratio (OR = 0.786, 95% CI: 0.65–0.96)</strong> than modern tractors (0–2 years old).
+              Among recorded casualty collisions in 2012–2021, the 16+ year cohort had lower adjusted odds of a fatal collision than the 0–2 year cohort (OR {older_odds:.3f}, 95% CI {older_ci}).
             </p>
           </div>
         </div>
@@ -830,7 +846,7 @@ def generate_html(data):
         <div class="insight-box cyan">
           <div class="insight-icon">ℹ️</div>
           <div>
-            <strong>Strict Candidate Sensitivity:</strong> The strict tractor subset excludes ambiguous and multi-unit recording anomalies (80,529 events vs 80,540 observed). Both series match within 0.01 percentage points of fatal share across all 23 years, proving that findings are entirely robust to record filtering criteria.
+            <strong>Strict Candidate Sensitivity:</strong> The strict tractor subset excludes ambiguous and multi-unit recording anomalies (80,529 events vs 80,540 observed). The annual fatal shares differ by at most 0.08 percentage points across 1999–2021.
           </div>
         </div>
       </div>
@@ -896,7 +912,7 @@ def generate_html(data):
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-dot" style="background: var(--signal-vermilion);"></span> Other Vehicle Occupants</span>
               <span class="legend-item"><span class="legend-dot" style="background: var(--signal-amber);"></span> Tractor Occupants</span>
-              <span class="legend-item"><span class="legend-dot" style="background: var(--signal-cyan);"></span> Vulnerable Road Users (Ped/Cyc)</span>
+              <span class="legend-item"><span class="legend-dot" style="background: var(--signal-cyan);"></span> Vulnerable Road Users (Pedestrians, Cyclists, Motorcyclists)</span>
             </div>
           </div>
         </div>
@@ -904,7 +920,7 @@ def generate_html(data):
         <div class="insight-box vermilion">
           <div class="insight-icon">⚠️</div>
           <div>
-            <strong>Mass-Ratio Physical Consequence:</strong> Over 71.7% of people killed in road-tractor collisions are occupants of other vehicles (cars, light trucks, SUVs). By contrast, only 15.6% of deaths are tractor drivers or passengers. This stark disparity underscores that road-tractor collisions present primary lethality risk to other road users rather than truck drivers themselves.
+            <strong>Recorded deaths by road user:</strong> In the lower record-resolution scenario for 2012–2021, {other_deaths / total_deaths:.1%} of recorded deaths were occupants of other motor vehicles and {tractor_deaths / total_deaths:.1%} were tractor occupants.
           </div>
         </div>
       </div>
@@ -937,7 +953,7 @@ def generate_html(data):
         <div class="insight-box amber">
           <div class="insight-icon">🌧️</div>
           <div id="conditions-insight-text">
-            <strong>Adverse Weather & Road Surfaces:</strong> Road tractors exhibit higher fatal collision shares across divided highways, snow/slush/ice conditions, and overnight hours compared to standard passenger vehicles.
+            Shares are conditional on recorded casualty collisions within each category. Categories with zero events in a cohort have no estimated share for that cohort.
           </div>
         </div>
       </div>
@@ -977,7 +993,7 @@ def generate_html(data):
           <!-- Category Contributions Chart -->
           <div class="chart-container">
             <div style="font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: #fff; margin-bottom: 12px;">CATEGORY CONTRIBUTIONS TO SEVERITY CHANGE</div>
-            <div id="decomp-chart" style="width: 100%; height: 260px;"></div>
+            <div id="decomp-chart" style="width: 100%; height: 480px;"></div>
           </div>
         </div>
       </div>
@@ -1005,7 +1021,7 @@ def generate_html(data):
         <div class="insight-box cyan">
           <div class="insight-icon">📉</div>
           <div>
-            <strong>Freight Exposure Conclusion:</strong> Casualty collisions per billion modeled VKT declined steadily from 89.90 in 2015 to 49.92 in 2021 (−44.5%), while fatal collisions fell from 5.67 to 3.71 per billion VKT (−34.7%). Even excluding the 2020–2021 pandemic period, pre-pandemic rates fell 25.5%.
+            <strong>Freight Exposure Conclusion:</strong> Casualty collisions per billion modeled VKT declined from 89.90 in 2015 to 49.92 in 2021 (−44.5%), while fatal collisions fell from 5.67 to 3.71 per billion VKT (−34.7%). Even excluding the 2020–2021 pandemic period, pre-pandemic rates fell 25.5%.
           </div>
         </div>
       </div>
@@ -1015,7 +1031,7 @@ def generate_html(data):
         <div class="card-header">
           <div>
             <h2 class="card-title">Vehicle Age (V_YEAR) Severity Audit & Adjusted Odds Ratios <span class="card-title-badge">AUDIT & ML</span></h2>
-            <p class="card-desc">Multivariable logistic regression controlling for road alignment, configuration, weather, month, and hour across 5 tractor age cohorts.</p>
+            <p class="card-desc">Multivariable logistic regression controlling for collision year, road alignment, configuration, weather, and hour band.</p>
           </div>
         </div>
 
@@ -1030,7 +1046,7 @@ def generate_html(data):
         <div class="insight-box emerald">
           <div class="insight-icon">✅</div>
           <div>
-            <strong>The Aging Fleet Myth:</strong> Older commercial road tractors do not have higher conditional fatality rates. Tractors aged 16+ years show an adjusted Odds Ratio of 0.786 (95% CI: 0.646–0.957, p = 0.016), meaning they are significantly <em>less</em> likely to result in a fatality when a casualty crash occurs than brand new (0–2 year old) tractors.
+            The adjusted odds ratio for tractors aged 16+ years is {older_odds:.3f} (95% CI {older_ci}) relative to the 0–2 year cohort. The estimate describes the severity of recorded casualty collisions. Cohorts without an estimate are omitted from the chart.
           </div>
         </div>
       </div>
@@ -1411,25 +1427,25 @@ def generate_html(data):
       const cx = w / 2, cy = h / 2, rOuter = 120, rInner = 75;
 
       // 2012-2021 pooled data
-      const records = DATA.cas_pooled.filter(r => r.period === '2012_2021' && r.measure === currentCasMeasure && r.record_scenario === 'low');
+      const records = DATA.cas_pooled.filter(r => r.start_year === '2012' && r.end_year === '2021' && r.measure === currentCasMeasure && r.record_scenario === 'low');
 
       const colors = {{
         'other_motor_vehicle_occupant': '#ef4444',
-        'road_tractor_occupant': '#f59e0b',
+        'tractor_occupant': '#f59e0b',
         'pedestrian': '#06b6d4',
-        'bicyclist': '#10b981',
+        'cyclist': '#10b981',
         'motorcyclist': '#8b5cf6',
-        'other_road_user': '#64748b',
+        'other_or_unknown': '#64748b',
         'ambiguous': '#475569'
       }};
 
       const labels = {{
         'other_motor_vehicle_occupant': 'Other Vehicle Occupants',
-        'road_tractor_occupant': 'Road Tractor Occupants',
+        'tractor_occupant': 'Road Tractor Occupants',
         'pedestrian': 'Pedestrians',
-        'bicyclist': 'Bicyclists',
+        'cyclist': 'Bicyclists',
         'motorcyclist': 'Motorcyclists',
-        'other_road_user': 'Other Users',
+        'other_or_unknown': 'Other or Unknown Users',
         'ambiguous': 'Ambiguous'
       }};
 
@@ -1518,9 +1534,9 @@ def generate_html(data):
       years.forEach(yr => {{
         const yrRows = DATA.cas_counts.filter(r => r.year === yr);
         const ov = yrRows.find(r => r.road_user_group === 'other_motor_vehicle_occupant');
-        const to = yrRows.find(r => r.road_user_group === 'road_tractor_occupant');
+        const to = yrRows.find(r => r.road_user_group === 'tractor_occupant');
         const ped = yrRows.find(r => r.road_user_group === 'pedestrian');
-        const cyc = yrRows.find(r => r.road_user_group === 'bicyclist');
+        const cyc = yrRows.find(r => r.road_user_group === 'cyclist');
         const moto = yrRows.find(r => r.road_user_group === 'motorcyclist');
 
         otherVeh.push(ov ? parseInt(ov[field]) : 0);
@@ -1607,12 +1623,12 @@ def generate_html(data):
       const padL = 180, padR = 40, padT = 30, padB = 40;
       const chartW = w - padL - padR, chartH = h - padT - padB;
 
-      const rows = DATA.cond_shares.filter(r => r.field === currentCondField && r.period === 'primary_2012_2021');
+      const rows = DATA.cond_shares.filter(r => r.field === currentCondField && r.period === 'primary_2012_2021' && r.severity === 'all');
       const tractorRows = rows.filter(r => r.cohort === 'tractor');
       const otherRows = rows.filter(r => r.cohort === 'no_recorded_tractor');
 
       // Unique categories
-      const labels = Array.from(new Set(tractorRows.map(r => r.label)));
+      const labels = Array.from(new Set(rows.map(r => r.label)));
       const svg = createSVG(w, h);
 
       const maxPct = Math.max(
@@ -1627,8 +1643,8 @@ def generate_html(data):
         const trRow = tractorRows.find(r => r.label === lbl);
         const otRow = otherRows.find(r => r.label === lbl);
 
-        const trVal = trRow ? parseFloat(trRow.fatal_share_pct) : 0;
-        const otVal = otRow ? parseFloat(otRow.fatal_share_pct) : 0;
+        const trVal = parseFloat(trRow?.fatal_share_pct);
+        const otVal = parseFloat(otRow?.fatal_share_pct);
 
         const wTr = (trVal / maxPct) * chartW;
         const wOt = (otVal / maxPct) * chartW;
@@ -1648,7 +1664,7 @@ def generate_html(data):
         const rectTr = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         rectTr.setAttribute('x', padL);
         rectTr.setAttribute('y', yCenter - barH - 2);
-        rectTr.setAttribute('width', Math.max(2, wTr));
+        rectTr.setAttribute('width', wTr);
         rectTr.setAttribute('height', barH);
         rectTr.setAttribute('fill', '#f59e0b');
         rectTr.setAttribute('rx', 3);
@@ -1657,13 +1673,13 @@ def generate_html(data):
           showTooltip(e.clientX, e.clientY, `<strong>${{lbl}} (Road Tractor)</strong><br>Fatal Share: <strong>${{trVal.toFixed(2)}}%</strong>`);
         }});
         rectTr.addEventListener('mouseleave', hideTooltip);
-        svg.appendChild(rectTr);
+        if (Number.isFinite(trVal)) svg.appendChild(rectTr);
 
         // Bar 2: Other
         const rectOt = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         rectOt.setAttribute('x', padL);
         rectOt.setAttribute('y', yCenter + 2);
-        rectOt.setAttribute('width', Math.max(2, wOt));
+        rectOt.setAttribute('width', wOt);
         rectOt.setAttribute('height', barH);
         rectOt.setAttribute('fill', '#475569');
         rectOt.setAttribute('rx', 3);
@@ -1672,7 +1688,7 @@ def generate_html(data):
           showTooltip(e.clientX, e.clientY, `<strong>${{lbl}} (Other Traffic)</strong><br>Fatal Share: <strong>${{otVal.toFixed(2)}}%</strong>`);
         }});
         rectOt.addEventListener('mouseleave', hideTooltip);
-        svg.appendChild(rectOt);
+        if (Number.isFinite(otVal)) svg.appendChild(rectOt);
       }});
 
       container.appendChild(svg);
@@ -1692,7 +1708,7 @@ def generate_html(data):
       const container = document.getElementById('decomp-chart');
       if (!container) return;
       container.innerHTML = '';
-      const w = 550, h = 260;
+      const w = 550, h = 480;
       const padL = 120, padR = 20, padT = 20, padB = 40;
       const chartW = w - padL - padR, chartH = h - padT - padB;
 
@@ -1766,11 +1782,11 @@ def generate_html(data):
       const getY = (val) => padT + chartH - (val / maxRate) * chartH;
 
       let dCasualty = `M ${{getX(0)}} ${{getY(parseFloat(rows[0].events_per_billion_modeled_vkt))}}`;
-      let dFatal = `M ${{getX(0)}} ${{getY(parseFloat(rows[0].fatal_events_per_billion_modeled_vkt) * 10)}}`;
+      let dFatal = `M ${{getX(0)}} ${{getY(parseFloat(rows[0].fatal_events_per_billion_modeled_vkt))}}`;
 
       for (let i = 1; i < rows.length; i++) {{
         dCasualty += ` L ${{getX(i)}} ${{getY(parseFloat(rows[i].events_per_billion_modeled_vkt))}}`;
-        dFatal += ` L ${{getX(i)}} ${{getY(parseFloat(rows[i].fatal_events_per_billion_modeled_vkt) * 10)}}`;
+        dFatal += ` L ${{getX(i)}} ${{getY(parseFloat(rows[i].fatal_events_per_billion_modeled_vkt))}}`;
       }}
 
       function addP(d, col) {{
@@ -1828,7 +1844,7 @@ def generate_html(data):
       const padL = 120, padR = 40, padT = 30, padB = 40;
       const chartW = w - padL - padR, chartH = h - padT - padB;
 
-      const cohorts = DATA.age_cohorts.filter(r => r.period === '2012_2021');
+      const cohorts = DATA.age_cohorts.filter(r => r.period === '2012_2021' && r.adjusted_or_vs_0_to_2_years && r.adjusted_or_95_ci_low && r.adjusted_or_95_ci_high);
       const svg = createSVG(w, h);
 
       const minOR = 0.5, maxOR = 1.3;
@@ -1848,9 +1864,9 @@ def generate_html(data):
 
       cohorts.forEach((r, i) => {{
         const y = padT + rowH * i + rowH / 2;
-        const orVal = parseFloat(r.adjusted_or_vs_0_to_2_years) || 1.0;
-        const ciLow = parseFloat(r.adjusted_or_95_ci_low) || orVal;
-        const ciHigh = parseFloat(r.adjusted_or_95_ci_high) || orVal;
+        const orVal = parseFloat(r.adjusted_or_vs_0_to_2_years);
+        const ciLow = parseFloat(r.adjusted_or_95_ci_low);
+        const ciHigh = parseFloat(r.adjusted_or_95_ci_high);
 
         // CI Line
         const ci = document.createElementNS('http://www.w3.org/2000/svg', 'line');

@@ -336,30 +336,25 @@ def operational_panel(evidence):
         for r in op["monitoring_drift"]
     ]
     return (
-        '<h3>Phase 1 · Corridor-level spatial and exposure-proxy screening (Crash / 100M VKT)</h3>'
-        f'<p>Linking {csum["total_ksi_collisions"]:,} City of Toronto Killed or Seriously Injured (KSI) collision events '
-        f'(2006–2023; {csum["fatal_ksi_collisions"]:,} fatal) to {csum["total_road_segments"]:,} Centreline road segments '
-        f'({csum["total_road_network_km"]:,.1f} km) and 45,043 AADT traffic count studies yields {csum["exposure_monitored_segments"]:,} '
-        f'exposure-monitored segments ({csum["exposure_monitored_km"]:,.1f} km; 104.44 billion VKT exposure-proxy screening estimate), alongside '
-        f'{csum["quebec_mtq_sections"]:,} Quebec MTQ highway sections. Overall, {csum["snapped_Within_50m_pct"]:.2f}% of valid-coordinate '
-        f'collisions snap within 50 m (median distance {csum["median_snap_distance_m"]:.2f} m). The pooled rate is '
-        f'<strong>{csum["pooled_ksi_per_100m_vkt"]:.3f} KSI per 100M VKT</strong> ({csum["pooled_fatal_per_100m_vkt"]:.3f} fatal per 100M VKT; '
-        f'Negative Binomial overdispersion α = {csum["nb2_overdispersion_alpha"]:.4f}). Urban Major Arterials (5.352 KSI / 100M VKT; '
-        'NB2 rate ratio 6.31x vs Local) carry more than 12 times the per-VKT KSI rate of Expressways (0.423 KSI / 100M VKT), '
-        'with Vulnerable Road Users accounting for 65.5% of Major Arterial KSI collisions. Subject to FHWA Traffic Monitoring Guide '
-        'short-duration count caveats (median 72h count duration), these rates serve as exposure screening proxies.</p>'
+        '<h3>Phase 1 · Toronto corridor screening</h3>'
+        f'<p>Toronto recorded {csum["total_ksi_collisions"]:,} KSI collisions in 2006–2023, '
+        f'and {csum["snapped_within_50m_collisions"]:,} matched a Centreline segment within 50 m. '
+        f'Using short counts from the collision window yields {csum["exposure_monitored_segments"]:,} segments with counts '
+        f'and a pooled screening estimate of <strong>{csum["pooled_ksi_per_100m_vkt"]:.3f} KSI per 100 million proxy motor-vehicle km</strong>. '
+        f'Only {csum["ksi_on_same_year_segments"]:,} matched crashes have a traffic count on the same segment and year. '
+        'The pooled estimates expand short counts over the full study period. The rankings are sensitive to the years and segments covered.</p>'
         + html_table(
-            ["Road class", "Monitored segments", "Length (km)", "Mean AADT", "KSI crashes", "Fatal", "VRU KSI",
-             "KSI / 100M VKT", "Fatal / 100M VKT", "VRU KSI / 100M VKT"],
+            ["Road class", "Monitored segments", "Length (km)", "Mean short-count volume", "KSI crashes", "Fatal", "VRU KSI",
+             "KSI / 100M VKT proxy", "Fatal / 100M VKT proxy", "VRU KSI / 100M VKT proxy"],
             class_rows,
-            "Toronto exposure-monitored road classes (2006–2023, 104.44B cumulative VKT)",
+            "Toronto road class screening from 2006–2023 short counts",
         )
-        + embedded_image("corridor_pilot_rates_by_class.png", "Collision occurrence rates (KSI / 100M VKT) by functional road class")
+        + embedded_image("corridor_pilot_rates_by_class.png", "Screening estimates by road class per unit of estimated motor-vehicle travel")
         + embedded_image("corridor_pilot_spf_eb.png", "Safety performance functions by road class and top Empirical Bayes corridors")
-        + '<details><summary>Top 10 Empirical Bayes (EB) priority corridors (≥2 km monitored length)</summary>'
+        + '<details><summary>Ten highest pooled Empirical Bayes corridor estimates (≥2 km monitored length)</summary>'
         + html_table(
-            ["Corridor", "Monitored km", "Mean AADT", "KSI crashes", "Fatal", "VRU KSI",
-             "Observed KSI / 100M VKT", "EB KSI / 100M VKT", "PSI excess KSI"],
+            ["Corridor", "Monitored km", "Mean short-count volume", "KSI crashes", "Fatal", "VRU KSI",
+             "Observed KSI / 100M VKT proxy", "EB KSI / 100M VKT proxy", "PSI excess KSI"],
             top_corridor_rows,
             "Empirical Bayes shrinkage rankings controlling for regression-to-the-mean",
         )
@@ -369,10 +364,10 @@ def operational_panel(evidence):
         '2,949,846 canonical NCDB collisions (1999–2021; 47,793 fatal collisions conserved 1:1) substantially improves out-of-time '
         '2020–2021 discrimination and subgroup calibration: <strong>ROC-AUC increases from 0.6958 to 0.7628 (+6.70 pp)</strong>, '
         '<strong>PR-AUC increases from 4.15% to 7.47% (+80.0% relative lift)</strong>, and log loss drops from 0.09276 to 0.08802 (-5.11%). '
-        'Controlling for all eight environmental and roadway condition fields, the strongest fatal severity multipliers are '
-        '<strong>road tractors (OR = 5.99x)</strong>, <strong>off-road/special vehicles (OR = 4.86x)</strong>, '
-        '<strong>unit heavy trucks (OR = 3.17x)</strong>, <strong>pedestrians (OR = 2.69x)</strong>, and the '
-        '<strong>heavy-freight × VRU interaction (OR = 2.54x; 12.46% unadjusted fatality rate)</strong>.</p>'
+        'The adjusted associations with recorded fatal severity include '
+        '<strong>road tractors (OR = 6.43x)</strong>, <strong>off-road/special vehicles (OR = 4.90x)</strong>, '
+        '<strong>unit heavy trucks (OR = 3.23x)</strong>, <strong>pedestrians (OR = 2.57x)</strong>, and the '
+        '<strong>heavy-freight × VRU interaction (OR = 2.57x; 12.46% unadjusted fatality rate)</strong>.</p>'
         + html_table(
             ["Split", "Model specification", "Collisions", "Fatal", "ROC-AUC", "PR-AUC", "Log loss", "Brier", "O/E ratio"],
             typ_rows,
@@ -385,52 +380,39 @@ def operational_panel(evidence):
         )
         + embedded_image("typology_model_comparison.png", "Rolling chronological discrimination lift from P_USER and V_TYPE typologies")
         + embedded_image("typology_odds_and_subgroups.png", "Adjusted odds ratios and out-of-time subgroup calibration recovery")
-        + '<h3>Phase 3 · Operational threshold tuning, cost-utility curves and 3-tier triage</h3>'
-        + '<p>Moving beyond the flat 80% recall heuristic (which flags 55.94% of test collisions at 2.89% precision), '
-        'Vickers–Elkin decision curve analysis defines a <strong>3-Tier Operational Triage Architecture</strong> calibrated on 2017–2019 '
-        'validation data and evaluated out-of-time on 2020–2021: <strong>Tier 1 Critical Triage (10:1 cost ratio)</strong> flags 1.10% '
-        'of collisions at <strong>14.27% precision (14.24x relative risk vs routine)</strong>; <strong>Tier 2 Priority Response (25:1)</strong> '
-        'flags 9.38% of collisions and captures 34.46% of all fatal crashes at 7.26% precision; and <strong>Tier 3 Systemic Watchlist (50:1)</strong> '
-        'flags 28.06% (half the legacy alert volume) while capturing 63.50% of all fatal collisions. '
-        '<em>Note: These thresholds are retrospective research scenarios based on post-crash investigation variables; they are not validated emergency call intake protocols.</em></p>'
+        + '<h3>Phase 3 · Retrospective threshold scenarios</h3>'
+        + '<p>The three cutoffs illustrate how precision, recall and alert volume change with assumed error costs. '
+        'The model and outcome are based on completed collision reports. The 10:1 scenario flags 1.10% of collisions at 14.27% precision '
+        'and 7.96% recall. This is an evaluation of retrospective classification, with real-time feature availability and decision outcomes still to be studied.</p>'
         + html_table(
             ["Triage tier / policy", "Cutoff (τ)", "Flagged share (count)", "Precision (PPV)", "Fatal recall (TP)", "FP / TP", "Net benefit / 10k"],
             tier_rows,
-            "Out-of-time 2020–2021 test evaluation of the 3-Tier Operational Triage vs flat 80% recall baseline",
+            "Out-of-time 2020–2021 test evaluation of the cost scenarios and the 80% recall reference",
         )
         + html_table(
             ["Mutually exclusive risk band", "Collisions", "Share of crashes", "Fatal crashes", "Share of fatals", "Within-band fatal %", "Relative risk vs Band 4"],
             band_rows,
             "Mutually exclusive risk stratification on 2020–2021 test collisions (n = 163,580; 3,230 fatal)",
         )
-        + '<details><summary>Emergency call intake (M_intake) vs. post-investigation (M_post) triage comparison</summary>'
-        + '<p>To assess triage performance when restricted to information available at 911 emergency call intake '
-        '(timestamp + 5 caller-reported indicators: multi-vehicle, pedestrian, bicyclist, motorcyclist, heavy freight) '
-        'versus post-crash investigation variables (<code>M_post</code> / <code>M2_full_typology</code>), we benchmarked '
-        '<code>M_intake</code> across the 3 operational tiers. While <code>M_intake</code> improves over conditions-only <code>M0</code> '
-        '(ROC-AUC 0.7066 vs 0.6958, PR-AUC 4.88% vs 4.15%), moving from <code>M_post</code> to <code>M_intake</code> results in an out-of-time '
-        'drop of <strong>-5.62 pp in ROC-AUC</strong> (0.7628 to 0.7066) and <strong>-2.60 pp in PR-AUC</strong> (7.47% to 4.88%, a 34.7% relative loss). '
-        'In Tier 1 Critical Dispatch, precision drops from 14.27% to <strong>10.43%</strong> (retaining <strong>9.90x</strong> relative risk vs routine), '
-        'while alert volume drops by 50.5% (from 1,801 to 892) and recall drops from 7.96% to <strong>2.88%</strong> (93 of 3,230 fatals captured), '
-        'confirming that <code>M_intake</code> operates as a conservative, high-specificity filter until field responders ascertain road geometry and detailed vehicle classifications.</p>'
+        + '<details><summary>Intake proxy and full typology comparison</summary>'
+        + '<p>The intake proxy uses recorded collision timing and five indicators reconstructed from the completed records. '
+        'At the separately tuned 10:1 threshold it flags 892 collisions and identifies 93 fatal collisions '
+        '(10.43% precision and 2.88% recall). The full typology model flags 1,801 and identifies 257 '
+        '(14.27% precision and 7.96% recall). Actual call-time information and decisions need independent validation.</p>'
         + html_table(
             ["Triage tier", "Model policy", "Cutoff (τ)", "Alert share (count)", "Precision (PPV)", "Recall (TP)", "RR vs routine", "Δ Precision", "Δ Recall", "Alert volume ratio"],
             intake_comp_rows,
-            "Emergency call intake (M_intake) vs. post-investigation (M_post) triage comparison on out-of-time test set (2020–2021)",
+            "Intake proxy and full typology threshold comparison on out-of-time test set (2020–2021)",
         )
         + '</details>'
         + embedded_image("triage_cost_utility_and_pr.png", "Precision-recall operating points and Vickers-Elkin net benefit curves")
-        + embedded_image("triage_context_operating_curves.png", "Research scenario operating curves for non-intersection uncontrolled freight vs urban intersection VRU")
-        + '<h3>Phase 4 · Prospective data monitoring pipeline (2022+ NCDB drift governance)</h3>'
-        + '<p>The automated CKAN catalog monitor (<code>1eb9eba7-71d1-4b30-9fb1-30cbdab7e63a</code>) verifies all 24 pinned local artifacts, '
-        'implements <code>validate_release_schema</code> for incoming microdata, and '
-        'screens annual microdata releases using Population Stability Index (PSI), unknown-sentinel shifts, and '
-        'Observed-to-Expected (O/E) calibration ratios (live ingestion of a published 2022+ release remains pending). '
-        'Pre-pandemic releases (2017–2019) remain in the <strong>GREEN</strong> band '
-        '(O/E 0.96–1.01, max PSI ≤ 0.0022), whereas the 2020–2021 pandemic fatality surge (O/E 1.20–1.22) and simulated 2023 '
-        'jurisdiction reporting outages (PSI = 0.297) automatically trigger <strong>RED</strong> recalibration and audit gates.</p>'
+        + embedded_image("triage_context_operating_curves.png", "Operating curves by recorded collision subgroup")
+        + '<h3>Phase 4 · Annual CSV validation and drift research</h3>'
+        + '<p>The annual-file workflow preserves the source CSV, checks NCDB schema and collision keys, and scores with frozen historical coefficients. '
+        'It has been verified on synthetic annual data. The table below shows historical and simulated checks. '
+        'The 2020 and 2021 batches cross the RED research threshold with observed-to-expected ratios of 1.217 and 1.202.</p>'
         + html_table(
-            ["Release / cohort", "Collisions", "Observed fatal %", "M2 mean pred %", "M2 O/E ratio", "Max covariate PSI", "Alert", "Governance action"],
+            ["Release / cohort", "Collisions", "Observed fatal %", "M2 mean pred %", "M2 O/E ratio", "Max covariate PSI", "Alert", "Interpretation"],
             drift_rows,
             "Historical backtest (2017–2021) and prospective 2022–2023 stress simulations",
         )
@@ -472,7 +454,7 @@ def technical(evidence):
         ]
     model_title = "A retrospective comparison of collision severity"
     op_section = (
-        '<section id="operational"><div class="kicker">05 · Operational Decision-Support Toolkit (Phases 1–4)</div>'
+        '<section id="operational"><div class="kicker">05 · Applied research studies</div>'
         '<h2>Corridor exposure SPFs, road-user/vehicle typologies, 3-tier triage and drift monitoring</h2>'
         f'{operational_panel(evidence)}</section>'
         if evidence.get("operational") else ""
@@ -480,13 +462,13 @@ def technical(evidence):
     return page("Road to Safety", "Technical portfolio · Canadian collision patterns, severity, corridor exposure and operational triage",
         f"""
 <nav aria-label="Report sections"><a href="#timing">Timing</a><a href="#conditions">Conditions</a>
-<a href="#geography">Geography</a><a href="#models">Models</a><a href="#operational">Operational Toolkit</a><a href="#policy">Policy</a><a href="#methods">Methods</a></nav>
+<a href="#geography">Geography</a><a href="#models">Models</a><a href="#operational">Applied studies</a><a href="#policy">Policy</a><a href="#methods">Methods</a></nav>
 <section><div class="kicker">Executive summary</div><h2>Collision burden and fatal share peak at different times</h2>
 <p>The archived cohort contains 2,949,846 fatal and nonfatal injury collisions from 1999–2021. The fatal share is 1.62%.
 Friday accounts for the most reported collisions with a known weekday. Sunday has the highest fatal share.
 Transport Canada separately reports {findings['fatalities']:,} people killed and {findings['total_injuries']:,} injured in 2024.</p>
 <p>The geographic comparison shows the 2024 national fatality rate of 4.9 per 100,000 residents alongside published jurisdiction rates.
-In our 4-phase Operational Decision-Support Action Plan, linking City of Toronto KSI collisions to Centreline road segments and AADT short-duration counts yields a pooled exposure-proxy screening rate of <strong>4.706 KSI per 100M VKT</strong> (with Major Arterials carrying 12.6x the rate of Expressways), reintroducing <code>P_USER</code> and <code>V_TYPE</code> typologies boosts out-of-time <strong>ROC-AUC from 0.6958 to 0.7628 (+6.70 pp)</strong> and <strong>PR-AUC from 4.15% to 7.47% (+80.0% lift)</strong>, and a <strong>3-Tier Operational Triage</strong> replaces the flat 80% recall heuristic with calibrated critical triage (14.27% precision, 14.24x relative risk), priority response, and systemic watchlist screening (retrospective research scenarios).</p></section>
+The Toronto pilot uses short counts as a proxy for motor-vehicle travel, while the national typology and threshold studies compare severity among recorded casualty collisions.</p></section>
 <section id="timing"><div class="kicker">01 · Timing</div><h2>Late afternoon accounts for the largest volume</h2>
 <p>The 16:00 hour had the most recorded collisions. The fatal share was highest at 02:00 among known hours.
 The weekday and hour matrix counts both fatal and nonfatal injury collisions. Cells describe recorded events and their outcomes.</p>

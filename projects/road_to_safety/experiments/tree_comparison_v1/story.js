@@ -211,20 +211,21 @@ function renderOperational() {
   let bars = [];
   if (view === "corridors") {
     const rows = op.corridor_top.slice(0, 10);
-    reading.textContent = "Spadina Ave · 13.98 EB KSI per 100M VKT (40 of 43 KSI crashes involve Vulnerable Road Users)";
+    const lead = rows[0];
+    reading.textContent = `${lead.corridor_name} ranks first in the pooled screen at ${lead.eb_ksi_per_100m_vkt.toFixed(2)} estimated KSI collisions per 100M proxy motor-vehicle km.`;
     bars = rows.map(r => ({label: r.LINEAR_NAME_FULL, val: r.eb_ksi_per_100m_vkt, text: `${r.eb_ksi_per_100m_vkt.toFixed(2)}`}));
     updateTable("operational-table",
-      ["Corridor", "Length (km)", "Mean AADT", "KSI Crashes", "Fatal", "VRU KSI", "Observed KSI / 100M VKT", "EB KSI / 100M VKT", "PSI Excess KSI"],
+      ["Corridor", "Length (km)", "Mean short-count volume", "KSI Crashes", "Fatal", "VRU KSI", "Observed KSI / 100M VKT proxy", "EB KSI / 100M VKT proxy", "Excess KSI estimate"],
       rows.map(r => [r.corridor_name, r.monitored_length_km.toFixed(2), integer.format(Math.round(r.mean_aadt)),
         integer.format(r.ksi_crashes), integer.format(r.fatal_crashes), integer.format(r.vru_ksi_crashes),
         r.observed_ksi_per_100m_vkt.toFixed(2), r.eb_ksi_per_100m_vkt.toFixed(2),
         (r.psi_excess_ksi >= 0 ? "+" : "") + r.psi_excess_ksi.toFixed(2)]));
   } else if (view === "road_classes") {
     const rows = op.corridor_classes.slice(0, 7);
-    reading.textContent = "Major Arterials · 5.35 KSI per 100M VKT (12.6x higher per-VKT rate than Expressways at 0.42)";
+    reading.textContent = "This comparison uses short traffic counts from 2006–2023. Coverage varies by road class.";
     bars = rows.map(r => ({label: r.road_class, val: r.ksi_per_100m_vkt, text: `${r.ksi_per_100m_vkt.toFixed(2)}`}));
     updateTable("operational-table",
-      ["Road Class", "Monitored Segments", "Length (km)", "Mean AADT", "KSI Crashes", "Fatal", "VRU KSI", "KSI / 100M VKT", "Fatal / 100M VKT", "VRU KSI / 100M VKT"],
+      ["Road Class", "Monitored Segments", "Length (km)", "Mean short-count volume", "KSI Crashes", "Fatal", "VRU KSI", "KSI / 100M VKT proxy", "Fatal / 100M VKT proxy", "VRU KSI / 100M VKT proxy"],
       rows.map(r => [r.road_class, integer.format(r.monitored_segments), r.monitored_length_km.toFixed(1),
         integer.format(Math.round(r.mean_aadt)), integer.format(r.ksi_crashes), integer.format(r.fatal_crashes),
         integer.format(r.vru_ksi_crashes), r.ksi_per_100m_vkt.toFixed(3), r.fatal_per_100m_vkt.toFixed(3),
@@ -251,7 +252,7 @@ function renderOperational() {
     reading.textContent = "Prospective Governance · 2017–2019 GREEN (O/E 0.96–1.01) · 2020–2021 Pandemic Shift RED (O/E 1.20–1.22)";
     bars = rows.map(r => ({label: String(r.release).slice(0, 14), val: r.m2_oe_ratio, text: `${r.m2_oe_ratio.toFixed(2)} (${r.alert_status})`}));
     updateTable("operational-table",
-      ["Release / Cohort", "Collisions", "Observed Fatal %", "M2 Pred Fatal %", "M2 O/E Ratio", "Max Covariate PSI", "Alert Status", "Governance Action"],
+      ["Release / Cohort", "Collisions", "Observed Fatal %", "M2 Pred Fatal %", "M2 O/E Ratio", "Max Covariate PSI", "Alert Status", "Interpretation"],
       rows.map(r => [r.release, integer.format(r.collisions), `${r.observed_fatality_pct.toFixed(3)}%`,
         `${r.m2_mean_pred_pct.toFixed(3)}%`, r.m2_oe_ratio.toFixed(3),
         `${r.max_covariate_psi.toFixed(5)} (${r.max_psi_feature})`, r.alert_status, r.recommended_action]));
