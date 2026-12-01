@@ -98,6 +98,13 @@ def draw_frame(canvas, document):
 def build(destination, draft=False):
     evidence = collect(draft)
     annual = evidence["annual"][-1]
+    if draft:
+        coverage = "Compare Toronto collisions with short traffic counts from the same road segment and year."
+    else:
+        toronto = evidence["operational"]["corridor_summary"][0]
+        coverage = (f"Toronto recorded {toronto['total_ksi_collisions']:,} KSI collisions in 2006–2023. "
+                    f"A count on the same road segment and year was available for "
+                    f"{toronto['ksi_on_same_year_segments']:,}.")
     story = header("POLICY BRIEF / NOVEMBER 2026", "Road to Safety",
                    "Canadian collision patterns and practical priorities for reducing road harm")
     story += [
@@ -107,7 +114,7 @@ def build(destination, draft=False):
         paragraph("When collisions happen matters", "SectionRTS"),
         paragraph("The archived 1999-2021 records show the largest collision volume in late afternoon. The fatal share among recorded casualty collisions was highest in the 02:00 hour."),
         paragraph("Use local evidence to select interventions", "SectionRTS"),
-        paragraph("Toronto recorded 6,909 KSI collisions in 2006-2023. A count on the same road segment and year was available for only 627. Short traffic counts help screen corridors for closer study, and the rankings depend on which streets and years have counts."),
+        paragraph(coverage + " Short traffic counts help screen corridors for closer study, and the rankings depend on which streets and years have counts."),
         paragraph("Four priorities", "SectionRTS"),
         *[paragraph(f'{index}. {escape(item["title"])}') for index, item in enumerate(evidence["policies"], 1)],
         Spacer(1, 8),

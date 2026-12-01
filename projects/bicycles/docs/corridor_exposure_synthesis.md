@@ -1,21 +1,21 @@
 # Toronto corridor screening and national bicycle collision severity
 
-The Toronto analysis uses 2006–2023 collisions and short traffic counts from the same period. Across the Centreline snapshot, **830** snapped KSI (killed or seriously injured) collisions involve cyclists. **453** occurred on segments with at least one short motor-vehicle count during the period. Counts are expanded to estimated motor-vehicle kilometres for screening. Per-kilometre counts describe spatial concentration over the whole study period, using monitored or network length as labelled.
+The Toronto analysis uses 2006–2023 collisions and short traffic counts from the same period. Across the Centreline snapshot, **830** snapped KSI (killed or seriously injured) collisions involve cyclists. **456** occurred on segments with at least one short motor-vehicle count during the period. Counts are expanded to estimated motor-vehicle kilometres for screening. Per-kilometre counts describe spatial concentration over the whole study period, using monitored or network length as labelled.
 
 | Road class | Cyclist KSI on segments with counts | Cyclist KSI per 100M proxy motor-vehicle km | Cyclist KSI per monitored km | Network cyclist KSI |
 | --- | ---: | ---: | ---: | ---: |
-| Major arterial | 283 | 0.458 | 0.609 | 441 |
-| Minor arterial | 105 | 0.675 | 0.440 | 193 |
-| Collector | 40 | 0.439 | 0.108 | 90 |
-| Local | 25 | 0.457 | 0.033 | 95 |
+| Major arterial | 284 | 0.459 | 0.611 | 436 |
+| Minor arterial | 107 | 0.688 | 0.449 | 194 |
+| Collector | 39 | 0.428 | 0.105 | 89 |
+| Local | 26 | 0.475 | 0.034 | 98 |
 
-Major and minor arterials account for 388 of 453 cyclist KSI collisions on segments with an in-window count (85.65%). Minor arterials have the highest pooled screening ratio per proxy motor-vehicle kilometre among these classes. Major arterials have the greatest concentration per monitored kilometre. [Road-class results](../reports/tables/toronto_cyclist_corridor_exposure_by_class.csv).
+Major and minor arterials account for 391 of 456 cyclist KSI collisions on segments with an in-window count (85.75%). Minor arterials have the highest pooled screening ratio per proxy motor-vehicle kilometre among these classes. Major arterials have the greatest concentration per monitored kilometre. [Road-class results](../reports/tables/toronto_cyclist_corridor_exposure_by_class.csv).
 
 ## Corridor ranks and coverage
 
-With pooled in-window counts, Bloor St W has the highest monitored cyclist KSI count (26). Spadina Ave has the highest exposure proxy ratio (12 collisions and 6.276 per 100 million proxy km). College St has 17 collisions across 4.13 km of network and only 0.067 km with a short count, illustrating why the full network counts matter. [Corridor table](../reports/tables/toronto_top_cyclist_ksi_corridors.csv).
+With pooled in-window counts, Bloor St W has the highest monitored cyclist KSI count (26). Spadina Ave has the highest exposure proxy ratio (10 collisions and 5.230 per 100 million proxy km). College St has 17 collisions across 4.13 km of network and only 0.067 km with a short count, illustrating why the full network counts matter. [Corridor table](../reports/tables/toronto_top_cyclist_ksi_corridors.csv).
 
-Requiring a matching traffic count on the same segment and in the same year covers only **62 of 830 cyclist KSI collisions (7.5%)**. The mean and median count scenarios both leave Bloor St W and Yonge St as the two corridors meeting the minimum length, exposure proxy and cyclist collision thresholds. Bloor St W ranks first under either aggregation. Spadina Ave falls outside the eligible matched cohort. [Matched rankings](../../road_to_safety/reports/tables/toronto_matched_year_corridor_sensitivity.csv) · [Annual coverage](../../road_to_safety/reports/tables/toronto_exposure_annual_coverage.csv).
+Requiring a matching traffic count on the same segment and in the same year covers only **63 of 830 cyclist KSI collisions (7.6%)**. The mean and median count scenarios both leave Bloor St W and Yonge St as the two corridors meeting the minimum length, exposure proxy and cyclist collision thresholds. Bloor St W ranks first under either aggregation. Spadina Ave falls outside the eligible matched cohort. [Matched rankings](../../road_to_safety/reports/tables/toronto_matched_year_corridor_sensitivity.csv) · [Annual coverage](../../road_to_safety/reports/tables/toronto_exposure_annual_coverage.csv).
 
 The denominators estimate motor-vehicle travel using short counts. Cyclist travel volumes and observed annual motor-vehicle distance would be needed to estimate cyclist risk per trip or cyclist-kilometre. Street geometry and collisions near intersections introduce additional uncertainty. [Shared methodology](../../road_to_safety/docs/operational_action_plan_results.md#phase-1-toronto-corridor-exposure-screening).
 

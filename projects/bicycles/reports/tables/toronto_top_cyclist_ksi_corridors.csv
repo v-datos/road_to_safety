@@ -1,24 +1,24 @@
 LINEAR_NAME_FULL,FEATURE_CODE_DESC,corridor_name,monitored_segments,monitored_length_km,mean_aadt,cumulative_100m_vkt,ksi_crashes,fatal_crashes,vru_ksi_crashes,cyclist_ksi_crashes,pedestrian_ksi_crashes,heavy_truck_ksi_crashes,cyclist_ksi_per_100m_vkt,cyclist_ksi_per_km,cyclist_share_of_ksi_pct,total_ksi_per_100m_vkt,eb_total_ksi_per_100m_vkt,network_cyclist_ksi_crashes,network_length_km,network_cyclist_ksi_per_km,rank_by_cyclist_ksi,rank_by_cyclist_rate,rank_by_network_cyclist_ksi
-Bloor St W,Major Arterial,Bloor St W (Major Arterial),102,11.069,14372.4,10.8891,90,9,74,26,38,7,2.388,2.349,28.89,8.265,7.713,33,16.661,1.981,1,2,1
-Yonge St,Major Arterial,Yonge St (Major Arterial),129,12.972,20683.9,18.628,155,13,118,21,88,23,1.127,1.619,13.55,8.321,6.966,26,17.6,1.477,2,10,2
-Spadina Ave,Major Arterial,Spadina Ave (Major Arterial),27,2.026,15088.0,1.9121,39,8,36,12,23,20,6.276,5.923,30.77,20.397,12.926,14,3.102,4.513,3,1,8
-Danforth Ave,Major Arterial,Danforth Ave (Major Arterial),53,5.031,16855.8,5.8173,63,1,49,10,30,7,1.719,1.988,15.87,10.83,8.532,16,6.982,2.292,4,6,6
-Kingston Rd,Major Arterial,Kingston Rd (Major Arterial),78,13.865,20335.1,19.4644,63,6,40,10,24,7,0.514,0.721,15.87,3.237,3.944,14,20.371,0.687,5,19,10
-Kennedy Rd,Major Arterial,Kennedy Rd (Major Arterial),47,8.907,20906.7,13.4328,86,16,54,9,36,7,0.67,1.01,10.47,6.402,5.356,10,12.482,0.801,6,16,16
-Avenue Rd,Major Arterial,Avenue Rd (Major Arterial),62,6.279,20888.8,8.8511,41,7,24,7,14,8,0.791,1.115,17.07,4.632,5.473,8,8.004,0.999,7,11,20
-Bathurst St,Major Arterial,Bathurst St (Major Arterial),84,8.622,16834.4,9.8059,83,7,57,7,45,12,0.714,0.812,8.43,8.464,7.496,17,17.942,0.947,8,13,4
-Lake Shore Blvd W,Major Arterial,Lake Shore Blvd W (Major Arterial),36,6.224,21005.5,10.0126,35,3,20,7,5,4,0.699,1.125,20.0,3.496,3.96,14,21.643,0.647,9,14,11
-Dundas St W,Major Arterial,Dundas St W (Major Arterial),60,8.085,19725.9,10.8055,45,6,37,7,26,5,0.648,0.866,15.56,4.165,4.688,14,13.368,1.047,10,18,9
-Keele St,Major Arterial,Keele St (Major Arterial),58,9.098,21793.4,14.5302,81,8,52,7,41,21,0.482,0.769,8.64,5.575,4.974,8,13.127,0.609,11,22,22
-St Clair Ave W,Major Arterial,St Clair Ave W (Major Arterial),61,6.338,9919.2,4.4019,61,8,42,6,31,18,1.363,0.947,9.84,13.858,11.126,8,8.829,0.906,12,8,21
-Dufferin St,Major Arterial,Dufferin St (Major Arterial),70,8.388,18675.5,12.3325,78,10,51,6,34,13,0.487,0.715,7.69,6.325,5.542,11,12.237,0.899,13,21,14
-Jane St,Major Arterial,Jane St (Major Arterial),71,10.652,17958.4,13.6309,92,9,66,6,53,8,0.44,0.563,6.52,6.749,5.797,6,14.356,0.418,14,26,32
-Bay St,Major Arterial,Bay St (Major Arterial),28,2.719,14647.9,2.7501,34,4,26,5,19,5,1.818,1.839,14.71,12.363,9.288,7,3.689,1.897,15,4,24
-Sherbourne St,Minor Arterial,Sherbourne St (Minor Arterial),19,2.3,8362.9,1.4881,16,5,14,3,11,7,2.016,1.304,18.75,10.752,7.176,3,2.545,1.179,23,3,64
-Spadina Rd,Minor Arterial,Spadina Rd (Minor Arterial),19,2.4,9708.3,1.7051,10,1,9,3,5,0,1.759,1.25,30.0,5.865,5.376,3,3.999,0.75,24,5,66
-Davenport Rd,Minor Arterial,Davenport Rd (Minor Arterial),28,2.655,10848.0,1.8749,11,2,8,3,5,1,1.6,1.13,27.27,5.867,5.64,8,5.04,1.587,25,7,19
-Birchmount Rd,Minor Arterial,Birchmount Rd (Minor Arterial),18,3.393,9885.2,2.4829,12,3,10,3,7,2,1.208,0.884,25.0,4.833,4.265,3,4.289,0.699,26,9,67
-O'Connor Dr,Major Arterial,O'Connor Dr (Major Arterial),30,3.666,17546.3,4.0221,14,1,8,3,4,3,0.746,0.818,21.43,3.481,5.088,4,5.638,0.709,27,12,46
-Royal York Rd,Minor Arterial,Royal York Rd (Minor Arterial),43,5.749,11360.4,4.3468,26,3,18,3,11,5,0.69,0.522,11.54,5.981,5.061,6,11.201,0.536,28,15,31
-College St,Major Arterial,College St (Major Arterial),1,0.067,7321.7,0.0323,0,0,0,0,0,0,0.0,0.0,,0.0,10.685,17,4.13,4.116,,,3
-Harbord St,Minor Arterial,Harbord St (Minor Arterial),18,1.029,10288.0,0.7103,0,0,0,0,0,0,0.0,0.0,,0.0,6.286,1,2.182,0.458,,,301
+Bloor St W,Major Arterial,Bloor St W (Major Arterial),102,11.069,14372.4,10.8891,89,9,74,26,38,7,2.388,2.349,29.21,8.173,7.605,33,16.661,1.981,1,3,1
+Yonge St,Major Arterial,Yonge St (Major Arterial),129,12.972,20683.9,18.628,159,13,123,22,91,24,1.181,1.696,13.84,8.536,6.982,27,17.6,1.534,2,10,2
+Kingston Rd,Major Arterial,Kingston Rd (Major Arterial),78,13.865,20335.1,19.4644,67,6,43,11,26,8,0.565,0.793,16.42,3.442,4.051,15,20.371,0.736,3,19,7
+Spadina Ave,Major Arterial,Spadina Ave (Major Arterial),27,2.026,15088.0,1.9121,35,7,32,10,21,19,5.23,4.936,28.57,18.305,12.147,12,3.102,3.868,4,1,11
+Danforth Ave,Major Arterial,Danforth Ave (Major Arterial),53,5.031,16855.8,5.8173,62,1,49,10,30,7,1.719,1.988,16.13,10.658,8.443,16,6.982,2.292,5,6,6
+Kennedy Rd,Major Arterial,Kennedy Rd (Major Arterial),47,8.907,20906.7,13.4328,87,16,55,9,37,7,0.67,1.01,10.34,6.477,5.366,10,12.482,0.801,6,16,16
+Avenue Rd,Major Arterial,Avenue Rd (Major Arterial),62,6.279,20888.8,8.8511,42,7,25,8,14,8,0.904,1.274,19.05,4.745,5.51,9,8.004,1.124,7,11,17
+Bathurst St,Major Arterial,Bathurst St (Major Arterial),84,8.622,16834.4,9.8059,82,7,58,7,46,12,0.714,0.812,8.54,8.362,7.407,17,17.942,0.947,8,13,4
+Lake Shore Blvd W,Major Arterial,Lake Shore Blvd W (Major Arterial),36,6.224,21005.5,10.0126,32,3,17,7,4,4,0.699,1.125,21.88,3.196,3.803,13,21.643,0.601,9,14,10
+Dundas St W,Major Arterial,Dundas St W (Major Arterial),60,8.085,19725.9,10.8055,44,6,37,7,26,5,0.648,0.866,15.91,4.072,4.627,13,13.368,0.972,10,18,9
+Keele St,Major Arterial,Keele St (Major Arterial),58,9.098,21793.4,14.5302,83,8,54,7,42,21,0.482,0.769,8.43,5.712,4.998,8,13.127,0.609,11,22,22
+St Clair Ave W,Major Arterial,St Clair Ave W (Major Arterial),61,6.338,9919.2,4.4019,60,8,41,6,31,18,1.363,0.947,10.0,13.63,10.988,8,8.829,0.906,12,8,21
+Dufferin St,Major Arterial,Dufferin St (Major Arterial),70,8.388,18675.5,12.3325,79,10,52,6,35,13,0.487,0.715,7.59,6.406,5.542,11,12.237,0.899,13,21,14
+Jane St,Major Arterial,Jane St (Major Arterial),71,10.652,17958.4,13.6309,92,9,65,6,52,8,0.44,0.563,6.52,6.749,5.788,6,14.356,0.418,14,26,32
+Bay St,Major Arterial,Bay St (Major Arterial),28,2.719,14647.9,2.7501,34,4,26,5,19,5,1.818,1.839,14.71,12.363,9.237,7,3.689,1.897,15,4,24
+Sherbourne St,Minor Arterial,Sherbourne St (Minor Arterial),19,2.3,8362.9,1.4881,17,5,15,4,11,8,2.688,1.739,23.53,11.424,7.285,4,2.545,1.571,18,2,45
+Spadina Rd,Minor Arterial,Spadina Rd (Minor Arterial),19,2.4,9708.3,1.7051,10,1,9,3,5,0,1.759,1.25,30.0,5.865,5.391,3,3.999,0.75,24,5,62
+Davenport Rd,Minor Arterial,Davenport Rd (Minor Arterial),28,2.655,10848.0,1.8749,11,2,8,3,5,1,1.6,1.13,27.27,5.867,5.682,8,5.04,1.587,25,7,20
+Birchmount Rd,Minor Arterial,Birchmount Rd (Minor Arterial),18,3.393,9885.2,2.4829,12,3,10,3,7,2,1.208,0.884,25.0,4.833,4.267,3,4.289,0.699,26,9,63
+O'Connor Dr,Major Arterial,O'Connor Dr (Major Arterial),30,3.666,17546.3,4.0221,14,1,8,3,4,3,0.746,0.818,21.43,3.481,5.078,4,5.638,0.709,27,12,48
+Royal York Rd,Minor Arterial,Royal York Rd (Minor Arterial),43,5.749,11360.4,4.3468,26,3,18,3,11,5,0.69,0.522,11.54,5.981,5.078,6,11.201,0.536,28,15,31
+College St,Major Arterial,College St (Major Arterial),1,0.067,7321.7,0.0323,0,0,0,0,0,0,0.0,0.0,,0.0,10.681,17,4.13,4.116,,,3
+Harbord St,Minor Arterial,Harbord St (Minor Arterial),18,1.029,10288.0,0.7103,0,0,0,0,0,0,0.0,0.0,,0.0,6.37,1,2.182,0.458,,,304

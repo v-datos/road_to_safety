@@ -105,7 +105,7 @@ See the [model card](models/tree_comparison_v1_card.md), [comparison notebook](n
 
 | Study | Current evidence |
 | --- | --- |
-| Toronto corridor screening | The 2006–2023 window contains 6,909 KSI collisions. The pooled screening estimate is 4.464 KSI collisions per 100 million motor-vehicle km estimated from short counts. Only 627 linked collisions have a count on the same segment and year. |
+| Toronto corridor screening | The 2006–2023 window contains 6,909 KSI collisions. The pooled screening estimate is 4.468 KSI collisions per 100 million motor-vehicle km estimated from short counts. Only 626 linked collisions have a count on the same segment and year. |
 | National typology severity | Adding recorded road-user and vehicle flags lifts 2020–2021 ROC-AUC from 0.6958 to 0.7628. Rolling training, calibration and test years are separate. Fold reuse requires matching data, protocol, code and output checksums. |
 | Threshold scenarios | The fixed-split scores show how precision, recall and alert volume change with assumed error costs. The intake proxy uses fields from completed collision reports. Real call-intake evaluation requires linked call records and independently validated outcomes. |
 | Release monitoring | Historical and simulated drift checks, plus an annual NCDB CSV validator and fixed-model scorer. The annual file workflow has passed synthetic tests. Evaluation on a published post-2021 file awaits an eligible release. |
@@ -122,6 +122,6 @@ From this project directory, use the pinned Python environment.
 .venv/bin/python scripts/ingest_new_release.py --input-file /path/to/annual.csv --year 2022
 ```
 
-Replace the path and year with the actual release details. The script accepts a single annual English or French NCDB CSV for 2022 onward. To fetch an eligible CSV listed by a live catalog check, use `--download --resource-id ID`. Validation errors return a nonzero exit status. Captures and JSON receipts are stored locally under `data/derived/monitoring/receipts/<source-sha256>/`. `--simulate-synthetic` runs the historical comparison and two separately labelled stress scenarios.
+Replace the path and year with the actual release details. The script accepts a single annual English or French NCDB CSV for 2022 onward. To fetch an eligible CSV listed by a live catalog check, use `--download --resource-id ID`. Validation rejects inconsistent collision fields, vehicle types for the same identified vehicle, and road-user types for the same identified person. Validation errors return a nonzero exit status. A one-class batch can still raise a feature-drift alert. Its receipt reports calibration availability separately. Captures and JSON receipts are stored locally under `data/derived/monitoring/receipts/<source-sha256>/`. `--simulate-synthetic` runs the historical comparison and two separately labelled stress scenarios.
 
 For scoring, first run `.venv/bin/python -m road_to_safety.typology_severity` on the prepared historical data. Scoring uses the coefficients and calibration shifts from the fixed 1999–2016 models and the checksum-verified typology table for the 2017–2018 drift reference. Use `--validate-only` when the historical model or reference is unavailable.

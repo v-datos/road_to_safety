@@ -76,11 +76,11 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         for required_class in ["Major Arterial", "Minor Arterial", "Collector", "Local", "Expressway"]:
             self.assertIn(required_class, by_class)
 
-        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.458, places=3)
-        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_km"]), 0.609, places=3)
-        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.675, places=3)
-        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_km"]), 0.440, places=3)
-        self.assertEqual(sum(int(r["cyclist_ksi_crashes"]) for r in class_rows), 453)
+        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.459, places=3)
+        self.assertAlmostEqual(float(by_class["Major Arterial"]["cyclist_ksi_per_km"]), 0.611, places=3)
+        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_100m_vkt"]), 0.688, places=3)
+        self.assertAlmostEqual(float(by_class["Minor Arterial"]["cyclist_ksi_per_km"]), 0.449, places=3)
+        self.assertEqual(sum(int(r["cyclist_ksi_crashes"]) for r in class_rows), 456)
         self.assertEqual(sum(int(r["network_cyclist_ksi_crashes"]) for r in class_rows), 830)
 
         with corridors_csv.open() as stream:
@@ -97,7 +97,7 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         names = {r["LINEAR_NAME_FULL"] for r in corridor_rows}
         self.assertTrue({"Bloor St W", "Spadina Ave", "College St"} <= names)
 
-        self.assertEqual(summary["toronto_corridor_exposure"]["same_year_cyclist_ksi_crashes"], 62)
+        self.assertEqual(summary["toronto_corridor_exposure"]["same_year_cyclist_ksi_crashes"], 63)
         self.assertEqual(summary["national_ncdb_synthesis"]["unique_bicycle_collisions_2010_2021"], 68687)
         self.assertAlmostEqual(
             summary["national_ncdb_synthesis"]["light_duty_co_involvement_share_pct"], 89.82, places=2

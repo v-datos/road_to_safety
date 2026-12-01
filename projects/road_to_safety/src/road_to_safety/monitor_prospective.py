@@ -69,7 +69,7 @@ def normalize_release(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def validate_release_schema(df: pd.DataFrame, expected_schema: dict | None = None) -> dict:
-    """Check required fields, code domains, collision keys and within-event agreement."""
+    """Check required fields, code domains, collision keys and agreement at each identified record grain."""
     df = normalize_release(df)
     schema = expected_schema or {}
     mandatory = schema.get("mandatory_columns", MANDATORY_NCDB_COLUMNS)
@@ -89,6 +89,22 @@ def validate_release_schema(df: pd.DataFrame, expected_schema: dict | None = Non
     if all(field in df for field in ["C_YEAR", "C_CASE", *event_fields]):
         disagreement = df.groupby(["C_YEAR", "C_CASE"], sort=False)[event_fields].nunique().gt(1).sum()
         conflicts = {field: int(n) for field, n in disagreement.items() if n}
+    child_conflicts = {}
+    event_key = ["C_YEAR", "C_CASE"]
+    for key, field, vehicle_limit in (
+        ([*event_key, "V_ID"], "V_TYPE", 98),
+        ([*event_key, "V_ID", "P_ID"], "P_USER", 99),
+    ):
+        if not all(column in df for column in [*key, field]):
+            continue
+        vehicle_id = pd.to_numeric(df["V_ID"], errors="coerce")
+        known = vehicle_id.between(1, vehicle_limit) & df["V_ID"].str.fullmatch(r"[0-9]+")
+        if field == "P_USER":
+            person_id = pd.to_numeric(df["P_ID"], errors="coerce")
+            known &= person_id.between(1, 99) & df["P_ID"].str.fullmatch(r"[0-9]+")
+        count = df.loc[known].groupby(key, sort=False)[field].nunique().gt(1).sum()
+        if count:
+            child_conflicts[field] = int(count)
     out_of_domain = {}
     for field in fields:
         if field not in domains:
@@ -105,6 +121,7 @@ def validate_release_schema(df: pd.DataFrame, expected_schema: dict | None = Non
         "corrupted_keys": sum(bad_keys.values()),
         "out_of_domain_codes": sum(info["invalid_count"] for info in out_of_domain.values()),
         "conflicting_event_fields": sum(conflicts.values()),
+        "conflicting_child_fields": sum(child_conflicts.values()),
     }
     return {
         "status": ("invalid_schema" if missing or df.empty else
@@ -116,6 +133,7 @@ def validate_release_schema(df: pd.DataFrame, expected_schema: dict | None = Non
         "key_errors": {field: n for field, n in bad_keys.items() if n},
         "blank_fields": {field: n for field, n in blanks.items() if n},
         "conflicting_event_fields": conflicts,
+        "conflicting_child_fields": child_conflicts,
         "out_of_domain_details": out_of_domain,
     }
 
@@ -381,7 +399,7 @@ def evaluate_release_drift(
     max_psi_row = max(feature_drift_rows, key=lambda r: r["psi"])
     mean_psi = float(np.mean([r["psi"] for r in feature_drift_rows]))
     max_sentinel_delta_pp = float(
-        max(r["unknown_sentinel_delta_pp"] for r in feature_drift_rows if r["feature_group"] == "condition")
+        max(abs(r["unknown_sentinel_delta_pp"]) for r in feature_drift_rows if r["feature_group"] == "condition")
     )
 
     # 3. Outcome & Model Calibration Drift (M0 vs M2)
@@ -404,20 +422,22 @@ def evaluate_release_drift(
     oe_m2 = obs_prev / float(p_m2.mean())
     oe_m2_recal = obs_prev / float(p_m2_recal.mean())
 
-    # Governance alert rule
-    abs_oe_err = abs(oe_m2 - 1.0)
-    if not both_outcomes:
-        alert_level = "INSUFFICIENT_OUTCOMES"
-        recommended_action = "Calibration review requires examples of both severity classes"
-    elif abs_oe_err >= 0.15 or max_psi_row["psi"] >= 0.25 or max_sentinel_delta_pp >= 5.0:
+    # A data-quality alert applies even when calibration cannot be assessed.
+    abs_oe_err = abs(oe_m2 - 1.0) if both_outcomes else 0.0
+    if abs_oe_err >= 0.15 or max_psi_row["psi"] >= 0.25 or max_sentinel_delta_pp >= 5.0:
         alert_level = "RED"
-        recommended_action = "Review calibration, source integrity and sentinel changes before further evaluation"
+        recommended_action = "Review source integrity and drift before further evaluation"
     elif abs_oe_err >= 0.08 or max_psi_row["psi"] >= 0.10 or max_sentinel_delta_pp >= 2.5:
         alert_level = "AMBER"
-        recommended_action = "Review calibration and compare changes in the recorded features"
+        recommended_action = "Compare recorded feature distributions and review drift"
+    elif not both_outcomes:
+        alert_level = "INSUFFICIENT_OUTCOMES"
+        recommended_action = "No feature alert exceeded its threshold"
     else:
         alert_level = "GREEN"
         recommended_action = "Within the historical research alert limits"
+    if not both_outcomes:
+        recommended_action += ". Calibration review requires both severity classes"
 
     summary = {
         "release": release_label,
@@ -448,6 +468,7 @@ def evaluate_release_drift(
         "max_psi_feature": max_psi_row["feature"],
         "max_unknown_sentinel_delta_pp": round(max_sentinel_delta_pp, 3),
         "alert_status": alert_level,
+        "calibration_status": "AVAILABLE" if both_outcomes else "INSUFFICIENT_OUTCOMES",
         "recommended_action": recommended_action,
     }
     return summary, feature_drift_rows

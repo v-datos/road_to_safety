@@ -374,7 +374,7 @@ def render_synthesis_figure(
     ax_d.legend(loc="lower right", fontsize=8, frameon=True)
 
     fig.suptitle(
-        "Canada National Bicycle Collision Typology (2010–2023) & Toronto Arterial Exposure Synthesis (2006–2023)",
+        "Canada National Bicycle Collision Typology (2010–2021) & Toronto Arterial Exposure Synthesis (2006–2023)",
         fontsize=12.5,
         fontweight="bold",
         y=0.995,

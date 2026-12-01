@@ -10,7 +10,7 @@ Open the [local report preview](http://127.0.0.1:4186/?view=1) while its server 
 - The direct NCDB Online bicyclist query reports 46 deaths and 4,742 nonfatal injuries in 2023. Across 2010–2023, that same cube records 712 deaths and 75,610 nonfatal injuries.
 - May–September accounts for 70.2% of bicycle involvements; public-road intersections account for 61.1%.
 - Linked records identify 68,687 unique bicycle-involved casualty collisions during 2010–2021. A light-duty vehicle with a known ID is recorded in 89.8% of those events (`0.708%` fatal); heavy unit trucks (`7.623%` fatal, `10.76x`) and road tractors (`13.355%` fatal, `18.86x`) are co-involved in `2.05%` of bicycle collisions but `20.36%` of fatal bicycle collisions. Co-involvement does not establish impact or fault.
-- Toronto's corrected 2006–2023 screen covers **830** snapped cyclist KSI collisions. **453** occurred on segments with a short motor-vehicle count in the study window and **62** had a count on the same segment and year. Bloor St W leads the matched exposure-proxy ranking. See the [corridor synthesis and sensitivity](docs/corridor_exposure_synthesis.md).
+- Toronto's corrected 2006–2023 screen covers **830** snapped cyclist KSI collisions. **456** occurred on segments with a short motor-vehicle count in the study window and **63** had a count on the same segment and year. Bloor St W leads the matched exposure-proxy ranking. See the [corridor synthesis and sensitivity](docs/corridor_exposure_synthesis.md).
 
 Involvements, collisions and people are different units. Results describe recorded casualty collisions and harm, without causal claims or trip-level bicycle-volume risk. The source and query differences documented in [validation](docs/validation.md) remain unresolved.
 

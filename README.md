@@ -51,7 +51,7 @@ Examines national bicycle-involved collisions, bicyclist casualties (**712 death
 * **Key Highlights**:
   * Recorded bicycle involvements fell **27.0%** from 2010 to 2023 overall, but rebounded **+21.1%** in 2023 compared to 2022 (exceeding 2019 pre-pandemic levels by 5.9%).
   * Heavy unit trucks and road tractors are co-involved in only **2.05%** of linked bicycle casualty collisions (2010–2021) but account for **20.36%** of fatal bicycle collisions (**10.8×** and **18.9×** higher fatality share than light-duty vehicles).
-  * In Toronto, major and minor arterials account for **85.65%** of cyclist KSI collisions on segments with an in-window short traffic count. Only **62 of 830** snapped cyclist KSI collisions have a matching segment and count year.
+  * In Toronto, major and minor arterials account for **85.75%** of cyclist KSI collisions on segments with an in-window short traffic count. Only **63 of 830** snapped cyclist KSI collisions have a matching segment and count year.
 * **Key Findings & Written Reports**:
   * **[Corridor Exposure & Heavy-Vehicle Lethality Synthesis](projects/bicycles/docs/corridor_exposure_synthesis.md)**
   * **[Dataset Validation & Benchmark Reconciliation](projects/bicycles/docs/validation.md)**

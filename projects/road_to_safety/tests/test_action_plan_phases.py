@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from road_to_safety.corridor_pilot import (
-    build_segment_year_audit, collapse_ksi_events, point_to_polyline_dist, valid_traffic_counts,
+    build_segment_year_audit, collapse_ksi_events, point_to_polyline_dist, snap_collisions_to_segments, valid_traffic_counts,
 )
 from road_to_safety.monitor_prospective import (
     compute_psi_and_jsd,
@@ -32,6 +32,31 @@ class TestPhase1CorridorPilot(unittest.TestCase):
         chunks = [(np.array([0.0, 100.0]), np.array([0.0, 0.0]))]
         dist = point_to_polyline_dist(50.0, 12.5, chunks)
         self.assertAlmostEqual(dist, 12.5, places=5)
+
+    def test_snap_considers_long_edges_and_respects_direction(self):
+        # A long edge passes through the search area with both vertices well outside it.
+        polylines = [
+            [(np.array([-1000., 800.]), np.array([10., 10.]))],
+            [(np.linspace(-10., 10., 50), np.full(50, 2.))],
+            [(np.array([-10., 10.]), np.array([51., 51.]))],
+        ]
+        roads = pd.DataFrame({
+            "LINEAR_NAME_FULL": ["Jopling Ave N", "Jopling Ave S", "Far Rd"],
+            "LINEAR_NAME": ["Jopling", "Jopling", "Far"],
+            "FEATURE_CODE_DESC": ["Local", "Local", "Local"],
+            "CENTRELINE_ID": [100, 200, 300],
+        })
+        events = pd.DataFrame({
+            "longitude": [-79.4] * 3, "latitude": [43.7] * 3,
+            "road_class": ["Local"] * 3,
+            "stname1": ["123 Jopling Avenue North", "Jopling", "Far Road"],
+            "stname2": [None] * 3,
+        })
+        snapped = snap_collisions_to_segments(events, roads, polylines)
+        self.assertEqual(snapped["matched_centreline_id"].tolist(), [100, 200, 200])
+        self.assertEqual(snapped["snap_distance_m"].tolist(), [10., 2., 2.])
+        self.assertEqual(snapped["match_quality"].tolist(),
+                         ["spatial_and_name", "spatial_and_name", "spatial_only"])
 
     def test_collapse_ksi_events_parses_boolean_strings(self):
         sample = pd.DataFrame([
@@ -137,8 +162,8 @@ class TestPhase1CorridorPilot(unittest.TestCase):
         coverage = pd.read_csv(ROOT / "reports/tables/toronto_exposure_annual_coverage.csv")
         self.assertEqual(coverage["year"].tolist(), list(range(2006, 2024)))
         self.assertEqual(int(coverage["snapped_ksi"].sum()), summary["snapped_within_50m_collisions"])
-        self.assertEqual(int(coverage["ksi_on_same_year_segments"].sum()), 627)
-        self.assertEqual(int(coverage["cyclist_ksi_on_same_year_segments"].sum()), 62)
+        self.assertEqual(int(coverage["ksi_on_same_year_segments"].sum()), 626)
+        self.assertEqual(int(coverage["cyclist_ksi_on_same_year_segments"].sum()), 63)
         self.assertEqual(
             summary["total_ksi_collisions"] + summary["collisions_outside_study_window"],
             summary["source_ksi_collisions"],

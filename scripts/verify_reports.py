@@ -69,6 +69,18 @@ def verify_rts():
     assert evidence["annual"] == [{key: int(value) for key, value in row.items()} for row in annual]
     geography = json.loads((RTS / "data/reference/geography/jurisdictions_2024.json").read_text())
     assert evidence["geography"] == geography
+    operational = evidence["operational"]
+    summary = read_csv(RTS / "reports/tables/corridor_pilot_summary.csv")
+    counts = ("total_ksi_collisions", "snapped_within_50m_collisions", "ksi_on_same_year_segments",
+              "cyclist_ksi_on_same_year_segments")
+    assert [{key: row[key] for key in counts} for row in operational["corridor_summary"]] == [
+        {key: int(row[key]) for key in counts} for row in summary
+    ]
+    drift = read_csv(RTS / "reports/tables/monitoring_annual_drift_summary.csv")
+    checks = ("release", "alert_status", "calibration_status")
+    assert [tuple(row[key] for key in checks) for row in operational["monitoring_drift"]] == [
+        tuple(row[key] for key in checks) for row in drift
+    ]
 
 
 if __name__ == "__main__":

@@ -10,9 +10,7 @@ Exposure Denominator Qualification & FHWA Traffic Monitoring Guide Caveats:
     The exposure denominator (exposure_100m_vkt) represents an AADT-proxy screening estimate
     rather than true continuous longitudinal travel exposure. Under FHWA Traffic Monitoring
     Guide standards, short-duration (median 72-hour) traffic volume counts are extrapolated to
-    annual averages without municipal seasonal or day-of-week adjustment factors. Multi-year
-    auditing and sensitivity analyses confirm high ranking stability (Spearman rho = 0.982)
-    between all-study primary estimates and strict 2006-2023 collision-window counts.
+    annual averages without municipal seasonal or day-of-week adjustment factors. Sensitivity analyses compare exposure scenarios using different traffic count windows.
 
 Run from the project root:
     MPLCONFIGDIR=/tmp/mpl .venv/bin/python -m road_to_safety.corridor_pilot
@@ -20,6 +18,7 @@ Run from the project root:
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -33,7 +32,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from scipy.spatial import cKDTree
 from scipy.special import gammaln
 from scipy.stats import spearmanr
 
@@ -88,7 +86,7 @@ def to_xy_meters(lon: np.ndarray | float, lat: np.ndarray | float) -> tuple[np.n
 
 def normalize_street_name(name: str) -> str:
     """Normalize street names for hybrid spatial + lexical road matching."""
-    if not name:
+    if pd.isna(name) or not name:
         return ""
     s = str(name).upper().strip()
     s = re.sub(r"[^A-Z0-9 ]+", " ", s)
@@ -118,8 +116,7 @@ def normalize_street_name(name: str) -> str:
 
 
 def extract_segment_geometry(roads: pd.DataFrame):
-    """Parse GeoJSON polylines, compute exact metric lengths, and build dense KDTree."""
-    pts_x, pts_y, pts_seg_idx = [], [], []
+    """Parse GeoJSON polylines and compute metric lengths and centroids."""
     seg_Polylines = []
     seg_lengths_m = np.zeros(len(roads), dtype=float)
     centroid_lon = np.zeros(len(roads), dtype=float)
@@ -141,23 +138,25 @@ def extract_segment_geometry(roads: pd.DataFrame):
             d = np.hypot(dx, dy)
             total_len += float(d.sum())
             seg_chunks.append((xs, ys))
-            # Sample vertices, midpoints, and quarter-points for KDTree candidate index
-            pts_x.extend(xs)
-            pts_y.extend(ys)
-            pts_seg_idx.extend([idx] * len(xs))
-            for frac in (0.25, 0.50, 0.75):
-                qx = xs[:-1] + frac * dx
-                qy = ys[:-1] + frac * dy
-                pts_x.extend(qx)
-                pts_y.extend(qy)
-                pts_seg_idx.extend([idx] * len(qx))
         seg_lengths_m[idx] = max(total_len, 1.0)
         seg_Polylines.append(seg_chunks)
         centroid_lon[idx] = float(np.mean(all_lons)) if all_lons else np.nan
         centroid_lat[idx] = float(np.mean(all_lats)) if all_lats else np.nan
 
-    tree = cKDTree(np.column_stack([pts_x, pts_y]))
-    return seg_lengths_m, centroid_lon, centroid_lat, seg_Polylines, tree, np.asarray(pts_seg_idx, dtype=int)
+    return seg_lengths_m, centroid_lon, centroid_lat, seg_Polylines
+
+
+def segment_grid(polylines, cell_size):
+    """Index line-edge bounding boxes without limiting the candidate count."""
+    grid = defaultdict(set)
+    for segment, chunks in enumerate(polylines):
+        for xs, ys in chunks:
+            xi, yi = np.floor(xs / cell_size).astype(int), np.floor(ys / cell_size).astype(int)
+            for x1, x2, y1, y2 in zip(xi[:-1], xi[1:], yi[:-1], yi[1:]):
+                for x in range(min(x1, x2), max(x1, x2) + 1):
+                    for y in range(min(y1, y2), max(y1, y2) + 1):
+                        grid[x, y].add(segment)
+    return grid
 
 
 def point_to_polyline_dist(px: float, py: float, chunks: list[tuple[np.ndarray, np.ndarray]]) -> float:
@@ -213,8 +212,6 @@ def snap_collisions_to_segments(
     events: pd.DataFrame,
     roads: pd.DataFrame,
     polylines: list,
-    tree: cKDTree,
-    pts_seg_idx: np.ndarray,
     max_dist_m: float = 50.0,
 ) -> pd.DataFrame:
     """Snap KSI events to nearest Centreline road segment using hybrid spatial + street name matching."""
@@ -224,7 +221,7 @@ def snap_collisions_to_segments(
     ex, ey = to_xy_meters(np.where(valid, lon, -79.40), np.where(valid, lat, 43.70))
 
     road_norm_full = roads["LINEAR_NAME_FULL"].map(normalize_street_name).to_numpy()
-    road_norm_base = roads["LINEAR_NAME"].str.upper().str.strip().to_numpy()
+    road_norm_base = roads["LINEAR_NAME"].map(normalize_street_name).to_numpy()
     road_cls = roads["FEATURE_CODE_DESC"].to_numpy()
     road_ids = roads["CENTRELINE_ID"].to_numpy()
 
@@ -232,8 +229,8 @@ def snap_collisions_to_segments(
     st2_norm = events["stname2"].map(normalize_street_name).to_numpy()
     ev_rclass = events["road_class"].to_numpy()
 
-    dists, idxs = tree.query(np.column_stack([ex, ey]), k=30)
-
+    cell_size = 100.0
+    grid = segment_grid(polylines, cell_size)
     matched_cid = []
     matched_dist = []
     match_type = []
@@ -245,54 +242,38 @@ def snap_collisions_to_segments(
             match_type.append("missing_coordinates")
             continue
 
-        cand_seg_indices = []
-        seen = set()
-        for pt_i in idxs[i]:
-            s_idx = int(pts_seg_idx[pt_i])
-            if s_idx not in seen:
-                seen.add(s_idx)
-                cand_seg_indices.append(s_idx)
-
-        s1, s2 = st1_norm[i], st2_norm[i]
-        rc = ev_rclass[i]
         px, py = float(ex[i]), float(ey[i])
+        left, bottom = np.floor((np.array([px, py]) - max_dist_m) / cell_size).astype(int)
+        right, top = np.floor((np.array([px, py]) + max_dist_m) / cell_size).astype(int)
+        candidates = set()
+        for x in range(left, right + 1):
+            for y in range(bottom, top + 1):
+                candidates.update(grid.get((x, y), ()))
 
-        best_named_idx, best_named_d = None, float("inf")
-        best_any_idx, best_any_d = None, float("inf")
+        street_names = {st1_norm[i], st2_norm[i]} - {""}
+        # Remove civic numbers while preserving numeric street names such as "1 ST".
+        street_names |= {re.sub(r"^\d+[A-Z]? (?=[A-Z]+ .+)", "", name) for name in street_names}
+        matches = []
+        for segment in candidates:
+            distance = point_to_polyline_dist(px, py, polylines[segment])
+            if distance > max_dist_m:
+                continue
+            street_tier = 2
+            if road_norm_full[segment] in street_names:
+                street_tier = 0
+            elif road_norm_base[segment] in street_names:
+                street_tier = 1
+            class_agrees = street_tier < 2 and ev_rclass[i] == road_cls[segment]
+            matches.append((street_tier, distance - 2.0 * class_agrees, distance, road_ids[segment]))
 
-        for s_idx in cand_seg_indices:
-            d_perp = point_to_polyline_dist(px, py, polylines[s_idx])
-            if d_perp < best_any_d:
-                best_any_d = d_perp
-                best_any_idx = s_idx
-
-            r_full = road_norm_full[s_idx]
-            r_base = road_norm_base[s_idx]
-            name_hit = False
-            if s1 and (s1 == r_full or (r_base and r_base in s1)):
-                name_hit = True
-            elif s2 and (s2 == r_full or (r_base and r_base in s2)):
-                name_hit = True
-
-            if name_hit and d_perp <= max_dist_m:
-                # Slight bonus if road_class also agrees
-                effective_d = d_perp - (2.0 if rc and rc == road_cls[s_idx] else 0.0)
-                if effective_d < best_named_d:
-                    best_named_d = effective_d
-                    best_named_idx = s_idx
-
-        if best_named_idx is not None:
-            actual_d = point_to_polyline_dist(px, py, polylines[best_named_idx])
-            matched_cid.append(road_ids[best_named_idx])
-            matched_dist.append(round(actual_d, 3))
-            match_type.append("spatial_and_name")
-        elif best_any_idx is not None and best_any_d <= max_dist_m:
-            matched_cid.append(road_ids[best_any_idx])
-            matched_dist.append(round(best_any_d, 3))
-            match_type.append("spatial_only")
+        if matches:
+            street_tier, _, distance, centreline_id = min(matches)
+            matched_cid.append(centreline_id)
+            matched_dist.append(round(distance, 3))
+            match_type.append("spatial_and_name" if street_tier < 2 else "spatial_only")
         else:
             matched_cid.append(None)
-            matched_dist.append(round(best_any_d, 3) if np.isfinite(best_any_d) else np.nan)
+            matched_dist.append(np.nan)
             match_type.append("outside_50m_buffer")
 
     out = events.copy()
@@ -877,7 +858,7 @@ def run(root: Path | None = None) -> dict:
     svc_raw = pd.read_csv(svc_path, dtype=str, keep_default_na=False)
 
     roads = tcl_raw[tcl_raw["FEATURE_CODE_DESC"].isin(ROAD_CLASSES)].copy().reset_index(drop=True)
-    seg_lengths_m, centroid_lon, centroid_lat, polylines, tree, pts_seg_idx = extract_segment_geometry(roads)
+    seg_lengths_m, centroid_lon, centroid_lat, polylines = extract_segment_geometry(roads)
     roads["length_m"] = seg_lengths_m
     roads["length_km"] = seg_lengths_m / 1000.0
     roads["centroid_lon"] = centroid_lon
@@ -885,7 +866,7 @@ def run(root: Path | None = None) -> dict:
 
     source_events = collapse_ksi_events(ksi_raw)
     events = source_events[source_events["year"].isin(STUDY_YEARS)].copy()
-    snapped = snap_collisions_to_segments(events, roads, polylines, tree, pts_seg_idx, max_dist_m=50.0)
+    snapped = snap_collisions_to_segments(events, roads, polylines, max_dist_m=50.0)
 
     # Aggregate snapped collisions per segment
     matched_events = snapped[snapped["matched_centreline_id"].notna()].copy()

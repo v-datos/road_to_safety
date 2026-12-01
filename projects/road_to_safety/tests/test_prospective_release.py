@@ -12,7 +12,9 @@ import pandas as pd
 from scipy.special import expit
 
 from road_to_safety.audit_data import COLUMNS, FRENCH, sha256
-from road_to_safety.monitor_prospective import check_ckan_catalog, ingest_and_score_release
+from road_to_safety.monitor_prospective import (
+    check_ckan_catalog, evaluate_release_drift, ingest_and_score_release, validate_release_schema,
+)
 from road_to_safety.typology_severity import (
     FROZEN_MODELS, FROZEN_SCORING_PATH, P_USER_FEATURES, TYPOLOGY_PARQUET, V_TYPE_FEATURES,
     extract_typology_for_resource,
@@ -116,6 +118,38 @@ class ProspectiveReleaseTests(unittest.TestCase):
         self.assertEqual(receipt["validation"]["conflicting_event_fields"], {"C_SEV": 1})
         self.assertNotEqual(receipt["sha256"], original["sha256"])
         self.assertEqual(source.read_bytes(), payload)
+
+    def test_rejects_conflicting_identified_vehicle_and_person(self):
+        conflicting = self.rows.iloc[[0]].assign(V_ID="1", P_ID="1", V_TYPE="1", P_USER="3")
+        combined = pd.concat([self.rows, conflicting], ignore_index=True)
+        combined.to_csv(self.csv, index=False)
+        receipt, scored = ingest_and_score_release(self.csv, self.root, self.output)
+        self.assertEqual(receipt["status"], "REJECTED_SCHEMA")
+        self.assertEqual(receipt["validation"]["conflicting_child_fields"], {"V_TYPE": 1, "P_USER": 1})
+        self.assertTrue(scored.empty)
+
+        for vehicle, person in (("99", "NN"), ("UU", "UU")):
+            with self.subTest(vehicle=vehicle, person=person):
+                rows = combined.iloc[[0, -1]].assign(V_ID=vehicle, P_ID=person)
+                self.assertEqual(validate_release_schema(rows)["status"], "valid")
+
+    def test_single_class_preserves_feature_alerts_in_both_directions(self):
+        predictors = dict.fromkeys(P_USER_FEATURES + V_TYPE_FEATURES, 0)
+        ref = pd.DataFrame([{**CONDITIONS, **predictors, "is_fatal": int(i == 0),
+                             "p_M0_conditions_only": .01, "p_M2_full_typology": .01,
+                             "p_M2_full_typology_recal": .01} for i in range(100)])
+        ref.loc[:52, "C_WTHR"] = "U"
+        domains = {field: [code] for field, code in CONDITIONS.items()}
+        domains["C_WTHR"] = ["1", "U"]
+        for unknown_count, alert in ((47, "RED"), (50, "AMBER"), (53, "INSUFFICIENT_OUTCOMES"), (59, "RED")):
+            with self.subTest(unknown_count=unknown_count):
+                current = ref.assign(is_fatal=0, C_WTHR="1")
+                current.loc[:unknown_count-1, "C_WTHR"] = "U"
+                summary, _ = evaluate_release_drift(ref, current, "fixture", domains)
+                self.assertEqual(summary["alert_status"], alert)
+                self.assertEqual(summary["calibration_status"], "INSUFFICIENT_OUTCOMES")
+                self.assertIsNone(summary["m2_roc_auc"])
+                self.assertEqual(summary["max_unknown_sentinel_delta_pp"], abs(unknown_count - 53))
 
     def test_rejects_mismatched_year_and_unverified_scoring_inputs(self):
         receipt, _ = ingest_and_score_release(self.csv, self.root, self.output, expected_year=2023)

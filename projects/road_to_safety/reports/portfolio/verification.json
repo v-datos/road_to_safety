@@ -20,10 +20,10 @@
     "The HTML and PDF files are local deliverables"
   ],
   "deliverable_sha256": {
-    "index.html": "a785e8d25c115bab5716c0798de8cca1ec37dbda33620503eead591622fd256f",
-    "technical-report.html": "2a388c2d2c511fe204444254b7534e12a823465b40b3aa1a6c87709b97231d0e",
-    "road-to-safety-policy-brief.pdf": "7a773cb342496fa9d86227ba290a75b52745d254eac271a701e22bad840ae9b5",
-    "road-to-safety-portfolio.zip": "2e0d5a4aeae6acaf7b7bf6a7b112ce0399c73b733cedbe5bed25f61ba5352ac8"
+    "index.html": "a89dc5fb4a363d467f9b3da9cf12a5b4985a14f98efdbb44b616340853f82253",
+    "technical-report.html": "dc4e6e48e28e11f0056e4f78c66ce294f4f9d44182ac474206c4f08397289e1e",
+    "road-to-safety-policy-brief.pdf": "b262bbdbb14f38581f16b31220e3d69e5f8d20fb65741e846ca0e9122224e110",
+    "road-to-safety-portfolio.zip": "4af1715dc022c84e3f5870c694de7a8e6899e84fff964b3e977aa5be8405c977"
   },
   "refreshed_on": "2026-11-23",
   "refresh_verification": {
@@ -38,5 +38,13 @@
       "Executed and previewed both refreshed notebooks"
     ],
     "catalog_status": "No post-2021 candidate in the live Transport Canada NCDB catalog on November 23, 2026"
+  },
+  "corridor_and_monitor_refresh": {
+    "notebooks_executed": 2,
+    "policy_pages": 6,
+    "policy_cover_visually_checked": true,
+    "catalog_fetch_mode": "offline_snapshot",
+    "same_segment_year_ksi_collisions": 626,
+    "same_segment_year_cyclist_ksi_collisions": 63
   }
 }

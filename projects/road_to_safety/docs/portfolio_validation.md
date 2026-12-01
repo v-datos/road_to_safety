@@ -13,3 +13,5 @@ The map uses generalized 2021 cartographic geometry with polygon parts below 25 
 The November 23, 2026 refresh corrected the Toronto cohort and exposure assumptions and updated the threshold and drift labels. The local suite passed 129 full checks. The six-page brief and desktop and mobile report views were rechecked. The refreshed receipt binds the new files and confirms the ZIP contains the exact versions of the three deliverables.
 
 `make verify-reports` compares the public story’s national series and geography with the checked-in sources and validates the four published deliverable hashes and ZIP contents. `make report-rts` rebuilds from the local experiment outputs. A rebuild can change file hashes. Review the rebuilt artifacts before refreshing the publication receipt.
+
+The corridor and monitor refresh rebuilt the portfolio and updated the delivery hashes. The policy PDF still has six pages, and its revised Toronto coverage paragraph was visually checked. The public story is checked against the Toronto coverage and monitoring status tables. The report uses the saved catalog snapshot for the refreshed monitor run.

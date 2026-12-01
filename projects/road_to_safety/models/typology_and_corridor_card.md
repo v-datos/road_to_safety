@@ -12,10 +12,10 @@ This card documents the research models developed to complete the *Road to Safet
 
 1. **Corridor-Level Safety Performance Functions (`SPF-Poisson` & `SPF-NB2` + Empirical Bayes)**:
    - **Target**: Segment-level Killed or Seriously Injured (KSI) collision count $y_i$ over the 18-year observation window (2006–2023) in the City of Toronto, with motor-vehicle exposure proxy offset $\log(E_i)$ in units of $10^8\text{ VKT}$.
-   - **Population**: `11,809` with in-window traffic counts road segments (`1,914.63 km`; `4,217` KSI collisions; `570` fatal collisions) out of `50,083` total Centreline road segments (`6,474.72 km`).
+   - **Population**: `11,809` with in-window traffic counts road segments (`1,914.63 km`; `4,221` KSI collisions; `569` fatal collisions) out of `50,083` total Centreline road segments (`6,474.72 km`).
    - **Formulation**:
      $$\log \mu_i = \log(E_i) + \beta_0 + \beta_1 \log(\text{AADT}_i / \overline{\text{AADT}}) + \beta_2 \log(L_i / \bar{L}) + \sum_{c} \gamma_c \mathbb{I}(\text{Class}_i = c)$$
-     with Negative Binomial variance $\text{Var}(Y_i) = \mu_i + \alpha \mu_i^2$ ($\hat{\alpha} = 0.7987$) and Empirical Bayes shrinkage $\hat{\lambda}_i^{\text{EB}} = w_i \hat{\mu}_i + (1 - w_i) y_i$, $w_i = 1 / (1 + \hat{\alpha} \hat{\mu}_i)$.
+     with Negative Binomial variance $\text{Var}(Y_i) = \mu_i + \alpha \mu_i^2$ ($\hat{\alpha} = 0.7857$) and Empirical Bayes shrinkage $\hat{\lambda}_i^{\text{EB}} = w_i \hat{\mu}_i + (1 - w_i) y_i$, $w_i = 1 / (1 + \hat{\alpha} \hat{\mu}_i)$.
 
 2. **Typology-Enhanced National Collision Severity Model (`M2_full_typology` / `M_post`)**:
    - **Target**: Binary collision fatality indicator `is_fatal` (`1` = fatal collision `C_SEV=1`; `0` = non-fatal injury collision `C_SEV=2`).
@@ -76,6 +76,6 @@ The 10:1 intake proxy identifies 93 of 3,230 fatal collisions (2.88% recall) at 
 
 ## Intended use and limitations
 
-- The Toronto corridor model supports local screening. It expands short traffic counts from 2006–2023 using segment length and a road network snapshot. The same-year audit covers just 627 of the 6,908 snapped collisions and changes the shortlist. [Coverage and sensitivity](../docs/operational_action_plan_results.md#segment-and-year-coverage).
+- The Toronto corridor model supports local screening. It expands short traffic counts from 2006–2023 using segment length and a road network snapshot. The same-year audit covers just 626 of the 6,908 snapped collisions and changes the shortlist. [Coverage and sensitivity](../docs/operational_action_plan_results.md#segment-and-year-coverage).
 - National severity estimates apply to recorded fatal and injury collisions. Predictor availability and calibration at the intended decision time require independent assessment. The cost ratios and recorded-code subgroup curves describe hypothetical scenarios. [Intake proxy study](../docs/intake_vs_post_severity_evaluation.md).
 - Historical M2 underpredicted fatal collisions in 2020–2021. The annual CSV workflow scores with the exported 1999–2016 M0 and M2 coefficients and optional 2019 intercept adjustments. Checksum mismatches and schema failures are explicit. The 2017–2018 reference defines the drift comparisons. [Annual release workflow](../README.md#annual-release-workflow).
