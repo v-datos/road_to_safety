@@ -65,7 +65,7 @@ Severity has no out-of-domain or unavailable event codes. The only unexpected va
 
 **Risk: medium for detailed residual-category interpretation; low for condition-field syntax.** There is no reason to discard whole collisions because a single condition is unknown. Excluding them can change the analysed collision population.
 
-![Field availability and residual categories](../reports/conditions_quality/field_availability.png)
+The audit writes the field-availability chart to `reports/conditions_quality/field_availability.png`.
 
 ### 2. Complete-case restriction would materially select the sample
 
@@ -110,12 +110,12 @@ No tractor transition during **2012–2021** triggers these predeclared threshol
 ## Deliverables and reproduction
 
 - [Executed quality notebook](../notebooks/04_conditions_quality.ipynb), with independent direct-event checks.
-- [Annual field availability](../reports/conditions_quality/annual_field_quality.csv).
-- [Annual codes and denominators](../reports/conditions_quality/annual_code_counts.csv) and [observed code presence](../reports/conditions_quality/code_presence.csv).
-- [Joint-field coverage](../reports/conditions_quality/joint_field_coverage.csv).
-- [Tractor/comparator quality gaps](../reports/conditions_quality/cohort_quality_gaps.csv).
-- [Distribution changes and flags](../reports/conditions_quality/annual_distribution_changes.csv).
-- [Hashes, invariants and limitations](../reports/conditions_quality/summary.json).
+- Annual field availability (local `../reports/conditions_quality/annual_field_quality.csv`).
+- Annual codes and denominators (local `../reports/conditions_quality/annual_code_counts.csv`) and observed code presence (local `../reports/conditions_quality/code_presence.csv`).
+- Joint-field coverage (local `../reports/conditions_quality/joint_field_coverage.csv`).
+- Tractor/comparator quality gaps (local `../reports/conditions_quality/cohort_quality_gaps.csv`).
+- Distribution changes and flags (local `../reports/conditions_quality/annual_distribution_changes.csv`).
+- Hashes, invariants and limitations (local `../reports/conditions_quality/summary.json`).
 
 Run `PYTHONPATH=src MPLCONFIGDIR=/tmp/collisions-matplotlib .venv/bin/python -m truck_collisions.audit_conditions` after the event build. The codebook, dictionary, selected source manifest, input event/conflict files and audit module are fingerprinted. The notebook recomputes primary field-year status counts from direct event queries, checks cohort/severity arithmetic, and verifies selected joint coverage independently. No production dataset is rewritten.
 

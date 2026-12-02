@@ -138,17 +138,28 @@ class TestPhase1CorridorPilot(unittest.TestCase):
         con.close()
         self.assertEqual(n_rows, 50083)
 
-        for tbl in [
+        tables = [
             "corridor_pilot_summary.csv",
             "corridor_pilot_by_road_class.csv",
             "corridor_pilot_top_corridors.csv",
             "corridor_pilot_model_coefficients.csv",
             "toronto_exposure_study_audit.csv",
             "corridor_ranking_sensitivity.csv",
-        ]:
+            "toronto_exposure_annual_coverage.csv",
+            "toronto_matched_year_corridor_sensitivity.csv",
+        ]
+        for tbl in tables:
             p = ROOT / "reports/tables" / tbl
             self.assertTrue(p.exists(), f"Missing {tbl}")
             self.assertGreater(len(pd.read_csv(p)), 0)
+
+        expected_artifacts = {
+            parquet_path, parquet_path.with_name("segment_year_exposure_proxy.parquet"),
+            *(ROOT / "reports/tables" / table for table in tables),
+        }
+        self.assertEqual(manifest["artifact_sha256"], {
+            path.relative_to(ROOT).as_posix(): sha256(path) for path in expected_artifacts
+        })
 
         # Verify exposure audit values and ranking sensitivity correlation
         audit_p = ROOT / "reports/tables/toronto_exposure_study_audit.csv"

@@ -35,7 +35,7 @@ The aggregate acquisition preserved **15 original HTTP responses** and produced 
 | [record_acquisition.json](../data/reference/record_acquisition.json) | Acquisition results and access/coverage gaps |
 | [aggregate_sources.json](../data/reference/aggregate_sources.json) | HTTP originals, hash-linked provenance, extracted-table lineage, query scope and aggregate checks |
 | [verified_source_inventory.csv](../data/reference/verified_source_inventory.csv) | Consolidated integrity-checked inventory of originals, catalog capture, HTTP captures and derived extracts; status distinguishes source errors from successful captures |
-| [quality_audit.json](../data/derived/quality_audit.json) | Local full-file audit evidence, input/code fingerprints, runtime and field profiles; raw/derived files are intentionally ignored by Git |
+| quality_audit.json (local `../data/derived/quality_audit.json`) | Local full-file audit evidence, input/code fingerprints, runtime and field profiles; raw/derived files are intentionally ignored by Git |
 | [source_benchmark_comparison.csv](../reports/tables/source_benchmark_comparison.csv) | Selected event counts against the separately scoped 2024 publication vintage; differences remain unresolved rather than overwritten |
 
 Preserved catalog and raw files are immutable inputs. Acquisition reruns verify hashes; they refuse orphaned raw files or accidental replacement of an existing capture registry. A new source release needs a separately preserved snapshot and reviewed selection. Successful byte verification establishes reproducibility of the captured release, not its completeness or agreement with a later publication.

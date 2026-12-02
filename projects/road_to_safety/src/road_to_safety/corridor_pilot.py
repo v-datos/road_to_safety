@@ -20,10 +20,12 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 import duckdb
 import matplotlib
@@ -840,12 +842,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 def run(root: Path | None = None) -> dict:
     root = (root or PROJECT_ROOT).resolve()
+    out_dir = root / "data/derived/corridor_pilot"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _build_corridor_pilot(root, out_dir)
+
+
+def _build_corridor_pilot(root: Path, out_dir: Path) -> dict:
     raw_geo = root / "data/raw/data_gap_2026_11_04/geography"
     raw_exp = root / "data/raw/data_gap_2026_11_04/exposure"
-    out_dir = root / "data/derived/corridor_pilot"
     tables_dir = root / "reports/tables"
     figures_dir = root / "reports/figures"
-    out_dir.mkdir(parents=True, exist_ok=True)
     tables_dir.mkdir(parents=True, exist_ok=True)
 
     ksi_path = raw_geo / "toronto_ksi_4326.csv"
@@ -930,11 +938,12 @@ def run(root: Path | None = None) -> dict:
     ]
     full_table = merged.merge(modeled_df[eb_cols], on="CENTRELINE_ID", how="left")
     parquet_out = out_dir / "segment_exposure_crashes.parquet"
+    segment_year_out = out_dir / "segment_year_exposure_proxy.parquet"
     con = duckdb.connect()
     con.register("full_table_view", full_table)
     con.register("segment_year_view", segment_year)
     con.execute("COPY segment_year_view TO ? (FORMAT PARQUET, COMPRESSION ZSTD)",
-                [str(out_dir / "segment_year_exposure_proxy.parquet")])
+                [str(segment_year_out)])
     con.execute(
         f"COPY full_table_view TO '{parquet_out.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)"
     )
@@ -1032,6 +1041,13 @@ def run(root: Path | None = None) -> dict:
 
     render_figures(class_df, corridors, modeled_df, figures_dir)
 
+    tables = (
+        "corridor_pilot_summary.csv", "corridor_pilot_by_road_class.csv",
+        "corridor_pilot_top_corridors.csv", "corridor_pilot_model_coefficients.csv",
+        "toronto_exposure_study_audit.csv", "corridor_ranking_sensitivity.csv",
+        "toronto_exposure_annual_coverage.csv", "toronto_matched_year_corridor_sensitivity.csv",
+    )
+    artifacts = (parquet_out, segment_year_out, *(tables_dir / name for name in tables))
     manifest = {
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "phase": "Phase 1: Corridor-Level Pilot Linkage (Spatial + Exposure-Proxy Screening)",
@@ -1041,13 +1057,17 @@ def run(root: Path | None = None) -> dict:
             "toronto_svc_summary.csv": sha256(svc_path),
             "mtq_traffic.geojson": sha256(mtq_path),
         },
+        "artifact_sha256": {path.relative_to(root).as_posix(): sha256(path) for path in artifacts},
         "summary": summary_row,
         "spf_diagnostics": spf_diag,
         "exposure_audit": audit_df.to_dict(orient="records"),
         "exposure_ranking_sensitivity": sensitivity_summary,
         "quebec_mtq_comparator": mtq_summary,
     }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    with TemporaryDirectory(dir=out_dir) as temporary:
+        staged_manifest = Path(temporary) / "manifest.json"
+        staged_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        staged_manifest.replace(out_dir / "manifest.json")
     print(json.dumps(summary_row, indent=2))
     return manifest
 

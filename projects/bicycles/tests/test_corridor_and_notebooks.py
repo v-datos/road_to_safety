@@ -1,4 +1,5 @@
 import csv
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,50 @@ class CorridorAndNotebooksTests(unittest.TestCase):
         root = Path(self.enterContext(TemporaryDirectory()))
         (root / "data").symlink_to(ROOT / "data", target_is_directory=True)
         return root
+
+    def test_inconsistent_toronto_build_leaves_reports_untouched(self):
+        workspace = Path(self.enterContext(TemporaryDirectory()))
+        rts = workspace / "road_to_safety"
+        root = workspace / "bicycles"
+        pilot = rts / "data/derived/corridor_pilot"
+        pilot.mkdir(parents=True)
+        (pilot / "build.lock").touch()
+        tables = rts / "reports/tables"
+        tables.mkdir(parents=True)
+        parquet = pilot / "segment_exposure_crashes.parquet"
+        summary = tables / "corridor_pilot_summary.csv"
+        sensitivity = tables / "toronto_matched_year_corridor_sensitivity.csv"
+        paths = (
+            parquet, summary, sensitivity, tables / "corridor_pilot_by_road_class.csv",
+            tables / "corridor_pilot_top_corridors.csv", tables / "toronto_exposure_annual_coverage.csv",
+        )
+        original = b"cyclist_ksi_on_same_year_segments\n63\n"
+        for path in paths:
+            path.write_bytes(original)
+        digests = {path.relative_to(rts).as_posix(): sha256(original).hexdigest() for path in paths}
+        manifest = pilot / "manifest.json"
+        manifest.write_text(json.dumps({"artifact_sha256": digests}))
+
+        report = root / "reports/tables/toronto_cyclist_corridor_exposure_by_class.csv"
+        report.parent.mkdir(parents=True)
+        report.write_bytes(b"previous report")
+
+        for path in (parquet, summary, sensitivity):
+            with self.subTest(path=path.name):
+                path.write_bytes(original.replace(b"63", b"62"))
+                with self.assertRaisesRegex(ValueError, f"checksum mismatch: .*{path.name}"):
+                    run_corridor_exposure_link(root, rts)
+                path.write_bytes(original)
+        summary.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing Toronto corridor artifact: .*corridor_pilot_summary.csv"):
+            run_corridor_exposure_link(root, rts)
+        summary.write_bytes(original)
+        manifest.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "manifest has no artifact checksums"):
+            run_corridor_exposure_link(root, rts)
+
+        self.assertEqual(report.read_bytes(), b"previous report")
+        self.assertEqual(list((root / "reports").rglob("*.*")), [report])
 
     def test_query_ranks_tied_corridors_and_preserves_unmonitored_collisions(self):
         root = Path(self.enterContext(TemporaryDirectory()))

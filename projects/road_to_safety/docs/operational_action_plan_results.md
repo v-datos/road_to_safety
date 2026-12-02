@@ -31,7 +31,7 @@ The [full-window sensitivity](../reports/tables/corridor_ranking_sensitivity.csv
 ## Phase 2: Incorporate Road-User (`P_USER`) & Vehicle (`V_TYPE`) Typologies
 
 ### 2.1 Collision-Grain Extraction & Conservation
-Previously, `P_USER` and `V_TYPE` were excluded from the primary severity model because they reside at the person/vehicle level in the raw NCDB files. [`typology_severity.py`](../src/road_to_safety/typology_severity.py) scans all 23 selected raw NCDB releases (1999–2021; `7,729,886` source rows), normalizes English and French (`y_2021-fr.csv`, `cp1252`) schemas, and aggregates binary involvement flags per collision key `(source_id, C_YEAR, C_CASE)` into [`data/derived/typology_severity/collision_typologies.parquet`](../data/derived/typology_severity/collision_typologies.parquet), conserving **`2,949,846` collisions and `47,793` fatal collisions (100.00% exact match)**.
+Previously, `P_USER` and `V_TYPE` were excluded from the primary severity model because they reside at the person/vehicle level in the raw NCDB files. [`typology_severity.py`](../src/road_to_safety/typology_severity.py) scans all 23 selected raw NCDB releases (1999–2021; `7,729,886` source rows), normalizes English and French (`y_2021-fr.csv`, `cp1252`) schemas, and aggregates binary involvement flags per collision key `(source_id, C_YEAR, C_CASE)` into `data/derived/typology_severity/collision_typologies.parquet` (local `../data/derived/typology_severity/collision_typologies.parquet`), conserving **`2,949,846` collisions and `47,793` fatal collisions (100.00% exact match)**.
 
 ### 2.2 Nested Model Comparison & Non-Overlapping Rolling Calibration
 Rolling chronological folds (2014–2021) in [`reports/tables/typology_rolling_folds.csv`](../reports/tables/typology_rolling_folds.csv) enforce strictly non-overlapping training and calibration partitions: for evaluation year $t$, calibration uses $t - 1$ (or pre-pandemic 2019 for $t \ge 2020$) and training strictly uses prior years ($\le \text{cal\_year} - 1$), avoiding any training/calibration leakage. Intercept recalibration shifts are keyed by `(model_name, train_cutoff, cal_year)` so a correction cannot carry over to a different calibration year. A saved fold table is reused only when its checksum and the input, protocol and code fingerprints agree with the fit receipt. The 2020 and 2021 folds intentionally share the correction fitted on 2019.
@@ -103,5 +103,7 @@ Run the four modules with the pinned project environment and the saved source sn
 .venv/bin/python -m road_to_safety.monitor_prospective
 .venv/bin/python scripts/ingest_new_release.py --help
 ```
+
+The corridor pilot writes `data/derived/corridor_pilot/manifest.json` after generating both Parquet datasets and all eight corridor CSVs. The manifest records a SHA-256 for each file using paths relative to the Road to Safety project. The pilot takes an exclusive lock during generation, and Bicycles takes a shared lock while verifying and reading its Toronto inputs. If an interrupted build leaves mixed files, rerun the pilot to restore a complete set.
 
 See the [project README](../README.md) for the release commands and [verification guide](../tests/README.md) for fixture and full-data checks.

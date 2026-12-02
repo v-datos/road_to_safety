@@ -4,7 +4,7 @@ Validated October 18, 2026 (America/Edmonton). **Passed** for the pinned selecte
 
 ## Delivered dataset and population
 
-[collisions.parquet](../data/derived/collisions.parquet) contains one row per `(source_id, C_YEAR, C_CASE)`. This remains a candidate-event identity convention because the source dictionary does not formally define `C_CASE`. Source UUID, path, original-file hash and year remain attached to each row. Only the 23 selected annual releases enter this population; the older 2019 comparator and aggregate publications are excluded.
+collisions.parquet (local `../data/derived/collisions.parquet`) contains one row per `(source_id, C_YEAR, C_CASE)`. This remains a candidate-event identity convention because the source dictionary does not formally define `C_CASE`. Source UUID, path, original-file hash and year remain attached to each row. Only the 23 selected annual releases enter this population; the older 2019 comparator and aggregate publications are excluded.
 
 | Check | Validated result |
 | --- | ---: |
@@ -34,7 +34,7 @@ Collision attributes are aggregated only when all canonical observations agree. 
 
 ## Duplicate, person and vehicle handling
 
-The [exception dataset](../data/derived/preparation_exceptions.parquet) preserves raw values, source row number (first data row is 2), provenance and overlapping reason labels. It is evidence, not a table of excluded collisions or unique people. Its 332,599 source positions are unique; summing reason counts would double-count rows.
+The exception dataset (local `../data/derived/preparation_exceptions.parquet`) preserves raw values, source row number (first data row is 2), provenance and overlapping reason labels. It is evidence, not a table of excluded collisions or unique people. Its 332,599 source positions are unique; summing reason counts would double-count rows.
 
 - Exact repeated rows retain original multiplicity and supporting evidence; the event is represented once. There are 7,727,873 distinct normalized source-record combinations, which are not a count of unique people.
 - 30,589 records have unresolved candidate person identity, including 15,555 dummy-person records. Pedestrian dummy vehicle sequences occur in 304,229 records and are not motor vehicles.
@@ -74,7 +74,7 @@ The per-year/state tables retain exact counts and denominators: [preparation pro
 
 The validator independently scans the complete Parquet table using SQL. It checks unique keys, selected source/year membership, lineage, targets, conflict flags, child join/cardinality constraints, raw-record conservation, exception uniqueness/reasons, audit reconciliation, feature domains and exact published missingness counts/rates. All 24 selected originals, including the dictionary, retain their acquisition hashes. The preparation manifest fingerprints source inputs, audit/code/contract and generated outputs. The validation receipt fingerprints its inputs, code and evidence tables.
 
-The [validation receipt](../data/derived/prepared_validation.json) has status `passed` and an empty failure list. The [preparation manifest](../data/derived/preparation_manifest.json) identifies the exact prepared release. The [validation notebook](../notebooks/02_collision_dataset_validation.ipynb) executed all seven code cells top to bottom using the locked project interpreter. Notebook structure and saved table outputs were checked; rendered visual inspection was not performed because the earlier browser URL-policy restriction remains in force. No charts were authored for this phase.
+The validation receipt (local `../data/derived/prepared_validation.json`) has status `passed` and an empty failure list. The preparation manifest (local `../data/derived/preparation_manifest.json`) identifies the exact prepared release. The [validation notebook](../notebooks/02_collision_dataset_validation.ipynb) executed all seven code cells top to bottom using the locked project interpreter. Notebook structure and saved table outputs were checked; rendered visual inspection was not performed because the earlier browser URL-policy restriction remains in force. No charts were authored for this phase.
 
 Run from the project directory:
 

@@ -1,6 +1,6 @@
 # Current project status and research alignment
 
-Updated 2026-10-17. This is the current completion ledger; earlier phase documents retain their dated validation evidence.
+This ledger tracks the historical analysis against the original eight questions. Earlier phase documents retain their dated validation evidence. The [standalone dashboard](../reports/index.html) summarizes the verified results.
 
 ## Goal and coverage
 
@@ -63,6 +63,6 @@ A primary risk result requires public evidence supporting class/geographic cover
 
 ## Repository and verification
 
-Code, tests, selected-source manifests, reference definitions, durable findings and executed notebooks are tracked. Large raw originals, generated reports/derived data, caches and the protected baseline are intentionally ignored. They serve reproducibility and preservation roles; they are not disposable clutter. There are no identified stray tracked scratch/backup artifacts. The optional frozen-baseline comparison requires the local preserved baseline; absence is recorded rather than reconstructed silently.
+Code, tests, selected-source manifests, reference definitions, durable findings and executed notebooks are tracked. Large raw originals, local derived data, caches and the protected baseline are ignored. The dashboard, selected report tables and figures are versioned. The optional frozen-baseline comparison requires the local preserved baseline; absence is recorded rather than reconstructed silently.
 
 All 36 project tests pass (31 prior tests plus 5 new tests in `tests/test_vkt_and_vehicle_age.py`). Notebooks 06, 07, 08 and 09 execute without errors and independently verify their outputs against direct DuckDB queries. All new figures (`reports/figures/vkt_model_normalized_sensitivity.png` and `reports/figures/vehicle_age_conditional_severity.png`) were visually checked; local Markdown links, Python syntax and input/code fingerprints pass verification. Reproduction commands are in the [README](../README.md) and [notebook guide](../notebooks/README.md). No production collision/person records are modified by these analysis phases.

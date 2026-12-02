@@ -6,6 +6,14 @@ This repository brings together empirical research, statistical modeling, and in
 
 ---
 
+## Project status
+
+| Project | Current deliverables | Evidence coverage |
+| --- | --- | --- |
+| [Road to Safety](projects/road_to_safety/README.md) | Technical report, public story, policy brief, and annual release monitor | National microdata through 2021, published national statistics through 2024, and Toronto corridor screening for 2006–2023. Historical drift backtests and synthetic annual-file checks are complete. |
+| [Bicycles](projects/bicycles/README.md) | National report and Toronto cyclist corridor synthesis | National aggregates for 2010–2023 and linked records for 2010–2021. The corridor synthesis verifies the Toronto Parquet and CSVs against the pilot manifest before generating reports. |
+| [Trucks](projects/trucks/README.md) | Interactive dashboard and historical event, harm, exposure and severity studies | Linked road-tractor records for 1999–2021. The modeled VKT sensitivity covers 2015–2021. |
+
 ## Final Products & Deliverables
 
 The primary reports, policy briefs, and interactive applications produced across the repository are available directly below.
@@ -71,7 +79,7 @@ Analyzes collisions involving commercial road tractors (semi-trucks) across Cana
   * **[Descriptive Trend Findings (1999–2021)](projects/trucks/reports/trends/findings.md)**: Long-term trajectory of road-tractor collisions and fatal collision share compared against non-tractor benchmarks.
   * **[Casualty Findings — Who is Harmed?](projects/trucks/reports/casualties/findings.md)**: Breakdown of fatalities and injuries between tractor occupants and other road users sharing the road.
   * **[Weather, Surface & Road Condition Findings](projects/trucks/docs/conditions_findings.md)**: Comparison of environmental and road settings between tractor-involved and non-tractor collisions.
-  * **[Configuration Decomposition](projects/trucks/reports/decomposition/findings.md)**: Separating changes in fatal collision rates into shifts in collision configuration mix versus within-configuration severity.
+  * **[Configuration Decomposition](projects/trucks/docs/configuration_decomposition.md)**: Separating changes in the fatal share of recorded casualty collisions into configuration mix and within-configuration components.
   * **[VKT Exposure Sensitivity (2015–2021)](projects/trucks/docs/model_normalized_vkt_sensitivity.md)**: Normalizing collision trends against Transport Canada Table 10 heavy-truck vehicle-kilometres travelled.
   * **[Vehicle Age (`V_YEAR`) Severity Audit](projects/trucks/docs/vehicle_age_severity.md)**: Evaluating whether older road tractors exhibit higher conditional fatality rates after adjusting for collision year, road configuration and alignment, weather, and hour band.
 * **Notebooks**:

@@ -50,6 +50,8 @@ MPLCONFIGDIR=/tmp/mpl PYTHONPATH=src .venv/bin/python -m unittest discover -s te
 
 Before running `corridor_exposure_link` in a clean checkout, follow the [Road to Safety reproduction instructions](../road_to_safety/docs/operational_action_plan_results.md#reproduce-and-verify) to prepare the Toronto pilot Parquet and the corridor and typology tables.
 
+The corridor synthesis checks the SHA-256 of its Toronto inputs against the local pilot manifest before writing reports. If a file is missing or mismatched, rerun `road_to_safety.corridor_pilot` to regenerate the Parquet, tables and manifest together. Older builds require this rebuild once to add the checksums.
+
 `online` requires the archived DOM captures under `data/raw/ncdb_online/`. The selected normalized public series and metadata are versioned in `data/reference/`, so `analyze` can rerun using that reviewed CSV when browser captures are unavailable. Reacquiring the online series requires the wizard selections recorded in its metadata; there is no unattended online downloader. A checksum mismatch requires a source-release review.
 
 `analyze` regenerates tables and reviewed evidence. When `report/` exists, it updates its data while preserving the report identity and presentation metadata, and marks the app updating. Rebuild and check the report before setting `buildStatus` to `complete` in `report/src/data.json` for delivery. See [the report authoring guide](report/AGENTS.md) for the installed build command and verification contract.

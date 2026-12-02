@@ -2,6 +2,8 @@
 
 Completed **2026-10-15**, before weather or configuration analysis. This repair changes the selected source releases and rebuilds their downstream products. No event, vehicle or person count was manually adjusted to match a publication. No emails or other contact were made.
 
+The [original 2019 CSV investigation](archive/ncdb_2019_investigation.md) preserves the discrepancy that prompted this repair.
+
 ## Completion of the six steps
 
 | Step | Delivered | Verification |

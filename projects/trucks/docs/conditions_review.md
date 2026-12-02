@@ -60,4 +60,4 @@ All three final figures were visually inspected. Labels, denominators and footno
 - Pooled differences can reflect travel exposure, geography, reporting and changing collision composition; this phase cannot separate them.
 - Weather describes recorded conditions, hour describes clock time, and configuration describes the collision. These do not establish exposure-specific collision risk, lighting, vehicle manoeuvres or fault.
 
-See the [complete condition report](../reports/conditions/findings.md), [quality assessment](conditions_quality.md), and [run evidence](../reports/conditions/summary.json). Generated independent check counts are in `reports/conditions/independent_review_checks.json`; analytical outputs remain reproducible generated artifacts.
+See the complete condition report (local `../reports/conditions/findings.md`), [quality assessment](conditions_quality.md), and run evidence (local `../reports/conditions/summary.json`). Generated independent check counts are in `reports/conditions/independent_review_checks.json`; analytical outputs remain reproducible generated artifacts.

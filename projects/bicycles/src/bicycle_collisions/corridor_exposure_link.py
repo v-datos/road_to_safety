@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import csv
+import fcntl
 import json
 from pathlib import Path
 
 import duckdb
 
+from .acquire import sha256
 from .build import EVENT_KEY
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +43,27 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
 def _read_csv(path: Path) -> list[dict]:
     with path.open(newline="") as stream:
         return list(csv.DictReader(stream))
+
+
+def _verify_toronto_artifacts(root: Path, manifest_path: Path, paths: tuple[Path, ...]) -> None:
+    rebuild = "Rerun road_to_safety.corridor_pilot to rebuild the Toronto artifacts together"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError) as exc:
+        raise ValueError(f"Missing or invalid Toronto corridor manifest: {manifest_path}. {rebuild}.") from exc
+    digests = manifest.get("artifact_sha256") if isinstance(manifest, dict) else None
+    if not isinstance(digests, dict):
+        raise ValueError(f"Toronto corridor manifest has no artifact checksums. {rebuild}.")
+    for path in paths:
+        relative = path.relative_to(root).as_posix()
+        if relative not in digests:
+            raise ValueError(f"Toronto corridor manifest has no checksum for {relative}. {rebuild}.")
+        try:
+            actual = sha256(path)
+        except FileNotFoundError as exc:
+            raise ValueError(f"Missing Toronto corridor artifact: {relative}. {rebuild}.") from exc
+        if actual != digests[relative]:
+            raise ValueError(f"Toronto corridor checksum mismatch: {relative}. {rebuild}.")
 
 
 def compute_national_co_involved_lethality(root: Path) -> list[dict]:
@@ -392,16 +415,29 @@ def run_corridor_exposure_link(
     root = (root or PROJECT_ROOT).resolve()
     rts_root = (road_to_safety_root or ROAD_TO_SAFETY_ROOT).resolve()
 
-    parquet_path = rts_root / "data/derived/corridor_pilot/segment_exposure_crashes.parquet"
-    pilot_class_csv = rts_root / "reports/tables/corridor_pilot_by_road_class.csv"
-    pilot_top_csv = rts_root / "reports/tables/corridor_pilot_top_corridors.csv"
-    pilot_summary = _read_csv(rts_root / "reports/tables/corridor_pilot_summary.csv")[0]
-    if "cyclist_ksi_on_same_year_segments" not in pilot_summary:
-        raise ValueError("Run the updated Road to Safety corridor_pilot before producing the bicycle report")
+    pilot_dir = rts_root / "data/derived/corridor_pilot"
+    pilot_tables = rts_root / "reports/tables"
+    parquet_path = pilot_dir / "segment_exposure_crashes.parquet"
+    pilot_class_csv = pilot_tables / "corridor_pilot_by_road_class.csv"
+    pilot_top_csv = pilot_tables / "corridor_pilot_top_corridors.csv"
+    pilot_summary_csv = pilot_tables / "corridor_pilot_summary.csv"
+    try:
+        lock = (pilot_dir / "build.lock").open("rb")
+    except FileNotFoundError as exc:
+        raise ValueError("Rerun road_to_safety.corridor_pilot to create a verified Toronto build.") from exc
+    with lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        _verify_toronto_artifacts(rts_root, pilot_dir / "manifest.json", (
+            parquet_path, pilot_class_csv, pilot_top_csv, pilot_summary_csv,
+            pilot_tables / "toronto_exposure_annual_coverage.csv",
+            pilot_tables / "toronto_matched_year_corridor_sensitivity.csv",
+        ))
+        pilot_summary = _read_csv(pilot_summary_csv)[0]
+        class_rows, corridor_rows = compute_toronto_cyclist_exposure(parquet_path, pilot_class_csv)
+
     typology_or_csv = rts_root / "reports/tables/typology_odds_ratios.csv"
     typology_perf_csv = rts_root / "reports/tables/typology_subgroup_performance.csv"
 
-    class_rows, corridor_rows = compute_toronto_cyclist_exposure(parquet_path, pilot_class_csv)
     co_involved_rows = compute_national_co_involved_lethality(root)
 
     perf_all = _read_csv(typology_perf_csv)

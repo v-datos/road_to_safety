@@ -24,4 +24,4 @@ Selected records cover 1999–2021. NCDB Online selector years are 1999–2023, 
 
 The aggregate CSVs are reproducible extracts of archived official HTML, not native agency CSV downloads. Preserve measure, counting unit, filters/grouping, source vintage and footnotes. The dashboard road-user injury margin and cross-vintage record/publication discrepancies remain unresolved.
 
-The [consolidated asset inventory](reference/verified_source_inventory.csv), [aggregate registry](reference/aggregate_sources.json) and record manifest retain inspectable fingerprints. [quality_audit.json](derived/quality_audit.json) is local generated evidence. The [project README](../README.md) gives tested acquisition, audit and verification commands.
+The [consolidated asset inventory](reference/verified_source_inventory.csv), [aggregate registry](reference/aggregate_sources.json) and record manifest retain inspectable fingerprints. quality_audit.json (local `derived/quality_audit.json`) is local generated evidence. The [project README](../README.md) gives tested acquisition, audit and verification commands.

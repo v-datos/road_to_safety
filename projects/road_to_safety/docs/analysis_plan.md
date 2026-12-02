@@ -50,3 +50,5 @@ Compare the 13 jurisdictions using 2024 published rates and 2021 official cartog
 Build the technical portfolio around the validated temporal, condition, geographic and model results. Each of three to five recommendations will link an observation, primary intervention evidence, a responsible role and a measure of success. The policy PDF and public visual story will reuse these reviewed results. The public story will have supported year filters and selectable jurisdiction metrics, with keyboard access and companion data tables.
 
 Verify input fingerprints, chronological membership, denominators, selection and thresholds, model reloads, geography joins, link targets and numerical consistency between formats. Inspect notebook and report layouts, all PDF pages and desktop and mobile interactive controls before marking the portfolio complete.
+
+The [archived AI wiki review](archive/wiki_reference_review.md) records proposals that preceded the temporal calibration study. Use the completion ledger above for the current implementation.

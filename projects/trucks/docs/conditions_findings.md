@@ -86,16 +86,16 @@ The earlier [quality gate](conditions_quality.md) remains applicable: do not imp
 
 ## Verification and deliverables
 
-- [Full report, complete stratum tables and three figures](../reports/conditions/findings.md).
+- Full report, complete stratum tables and three figures (local `../reports/conditions/findings.md`).
 - [Executed notebook](../notebooks/05_descriptive_conditions.ipynb).
 - [Independent review receipt](conditions_review.md).
-- [Annual distributions](../reports/conditions/annual_distributions.csv), [period distributions](../reports/conditions/period_distributions.csv), [cohort contrasts](../reports/conditions/cohort_comparisons.csv), [period changes](../reports/conditions/period_changes.csv), and [conditional fatal shares](../reports/conditions/category_fatal_shares.csv).
-- [Joint period tables](../reports/conditions/joint_distributions.csv) and [annual joint tables](../reports/conditions/joint_annual_distributions.csv).
-- [Input/code hashes and metric definitions](../reports/conditions/summary.json).
+- Annual distributions (local `../reports/conditions/annual_distributions.csv`), period distributions (local `../reports/conditions/period_distributions.csv`), cohort contrasts (local `../reports/conditions/cohort_comparisons.csv`), period changes (local `../reports/conditions/period_changes.csv`), and [conditional fatal shares](../reports/conditions/category_fatal_shares.csv).
+- Joint period tables (local `../reports/conditions/joint_distributions.csv`) and annual joint tables (local `../reports/conditions/joint_annual_distributions.csv`).
+- Input/code hashes and metric definitions (local `../reports/conditions/summary.json`).
 
 An independent reviewer reproduced **84,984 rows across all seven statistical exports** from direct Parquet queries, including zero cells, numerators, all-event and named-only denominators, percentages and contrasts. The executed notebook independently checks 822 primary category/cohort/stratum cells, denominator arithmetic, selected conditional shares and joint counts. The three figures were visually checked. The production event/person datasets and earlier analyses were not changed.
 
-All **26 project tests pass**, including five new denominator, zero-count, category and strict-subset checks. All seven notebook code cells execute successfully without errors.
+The original conditions review passed 26 tests, including five checks introduced for denominators, zero counts, categories and strict subsets. All seven notebook code cells executed successfully. See the [project build guide](../README.md) for the current verification commands.
 
 Reproduce with `python -m truck_collisions.analyze_conditions`, then `python -m truck_collisions.report_conditions` in the project environment. Use `PYTHONPATH=src` and `MPLCONFIGDIR=/tmp/collisions-matplotlib` as in the README. Notebook execution instructions are in [notebooks/README.md](../notebooks/README.md).
 

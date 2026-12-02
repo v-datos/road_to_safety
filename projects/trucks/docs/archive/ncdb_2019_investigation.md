@@ -1,6 +1,6 @@
 # Investigation of the 2019 NCDB benchmark difference
 
-> **Historical CSV investigation, superseded for active source selection.** The later source audit validated the alternate official 2019 XLSX, yielding 196 fatal and 2,579 injury tractor collisions. See [the source repair](source_release_update.md), [candidate validation](source_revision_validation.md) and current [dataset validation](dataset_validation.md). The CSV counts below document the preserved baseline, not current production. The remaining two injury-event difference is unresolved.
+> **Historical CSV investigation, superseded for active source selection.** The later source audit validated the alternate official 2019 XLSX, yielding 196 fatal and 2,579 injury tractor collisions. See [the source repair](../source_release_update.md), [candidate validation](../source_revision_validation.md) and current [dataset validation](../dataset_validation.md). The CSV counts below document the preserved baseline, not current production. The remaining two injury-event difference is unresolved.
 
 Verified 2026-10-14. This investigation distinguishes checks on the supplied records from agreement with published statistics. Passing structural checks does not establish that the public extract reproduces the latest national totals.
 
