@@ -20,6 +20,7 @@ DELIVERY = REPORTS / "portfolio"
 TC = "https://tc.canada.ca/en/road-transportation/statistics-data/canadian-motor-vehicle-traffic-collision-statistics/2024/canadian-motor-vehicle-traffic-collision-statistics-2024"
 NCDB = "https://open.canada.ca/data/en/dataset/1eb9eba7-71d1-4b30-9fb1-30cbdab7e63a"
 STATCAN = "https://www150.statcan.gc.ca/n1/pub/92-160-g/92-160-g2021002-eng.htm"
+TECHNICAL_FAVICON = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTQiIGZpbGw9IiMxMDJhMmUiIHN0cm9rZT0iIzI2ODc3YiIgc3Ryb2tlLXdpZHRoPSIzIi8+PGxpbmUgeDE9IjEwIiB5MT0iNTEiIHgyPSI1NCIgeTI9IjUxIiBzdHJva2U9IiM3OWJjYWQiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMTYgNTYgSDI0IE0yOCA1NiBIMzYgTTQwIDU2IEg0OCIgc3Ryb2tlPSIjNTI2NjYzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxyZWN0IHg9IjEzIiB5PSIzNCIgd2lkdGg9IjkiIGhlaWdodD0iMTQiIHJ4PSIyIiBmaWxsPSIjMTQ2ZjY0Ii8+PHJlY3QgeD0iMjciIHk9IjI1IiB3aWR0aD0iOSIgaGVpZ2h0PSIyMyIgcng9IjIiIGZpbGw9IiMyNjg3N2IiLz48cmVjdCB4PSI0MSIgeT0iMTYiIHdpZHRoPSI5IiBoZWlnaHQ9IjMyIiByeD0iMiIgZmlsbD0iIzc5YmNhZCIvPjxwYXRoIGQ9Ik0xNCAyOSBRMjcgMjcgNDYgMTMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZiYmYyNCIgc3Ryb2tlLXdpZHRoPSIzLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjE0IiBjeT0iMjkiIHI9IjMiIGZpbGw9IiNmOWY4ZjIiIHN0cm9rZT0iI2Y1OWUwYiIgc3Ryb2tlLXdpZHRoPSIyIi8+PGNpcmNsZSBjeD0iMzEiIGN5PSIyMiIgcj0iMyIgZmlsbD0iI2Y5ZjhmMiIgc3Ryb2tlPSIjZjU5ZTBiIiBzdHJva2Utd2lkdGg9IjIiLz48Y2lyY2xlIGN4PSI0NyIgY3k9IjEzIiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48L3N2Zz4="
 NAMES = {"prevalence": "Training prevalence", "logistic": "Logistic regression"}
 FIELDS = {"C_RALN": "Road alignment", "C_RCFG": "Road configuration", "C_RSUR": "Road surface",
           "C_TRAF": "Traffic control", "C_WTHR": "Weather", "C_MNTH": "Month", "C_WDAY": "Weekday",
@@ -208,9 +209,10 @@ thead{background:#e7eee8}caption{text-align:left;color:var(--muted);padding:9px 
 """
 
 
-def page(title, subtitle, content, style="", script="", hero=""):
+def page(title, subtitle, content, style="", script="", hero="", favicon=""):
+    icon = f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{favicon}">' if favicon else ""
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width, initial-scale=1"><title>{escape(title)}</title>'
+            f'content="width=device-width, initial-scale=1"><title>{escape(title)}</title>{icon}'
             f'<style>{STYLE}{style}</style><body><header>{hero}<div class="kicker">Canada · Traffic accident analysis</div>'
             f'<h1>{escape(title)}</h1><p>{escape(subtitle)}</p></header><main>{content}</main>{script}</body></html>')
 
@@ -505,7 +507,7 @@ Jurisdiction rates come from the 2024 publication. The Statistics Canada geometr
 <p>The project repository contains the methods, notebooks and validated run artifacts. Use the evidence downloads to inspect the exact values displayed here.</p>
 <p>{' · '.join(downloads)}</p>
 <p><a href="{NCDB}">NCDB public records and dictionary</a> · <a href="{TC}">Transport Canada collision statistics</a> ·
-<a href="{STATCAN}">Statistics Canada boundary guide</a></p></section>""")
+<a href="{STATCAN}">Statistics Canada boundary guide</a></p></section>""", favicon=TECHNICAL_FAVICON)
 
 
 def execute_notebooks():

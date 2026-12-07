@@ -20,10 +20,10 @@
     "The HTML and PDF files are local deliverables"
   ],
   "deliverable_sha256": {
-    "index.html": "a89dc5fb4a363d467f9b3da9cf12a5b4985a14f98efdbb44b616340853f82253",
-    "technical-report.html": "dc4e6e48e28e11f0056e4f78c66ce294f4f9d44182ac474206c4f08397289e1e",
+    "index.html": "77e9e52a2f3434054101bac3a6cd75805f0aacfac934111a40ecaa5efac5b15a",
+    "technical-report.html": "43132b09e260916308e635bf4057550c584dc4dd38657cbb93c37db15645d6c0",
     "road-to-safety-policy-brief.pdf": "b262bbdbb14f38581f16b31220e3d69e5f8d20fb65741e846ca0e9122224e110",
-    "road-to-safety-portfolio.zip": "4af1715dc022c84e3f5870c694de7a8e6899e84fff964b3e977aa5be8405c977"
+    "road-to-safety-portfolio.zip": "4b45a1c347ec3cfde0e14b4fae79ec26dcc9ec8d636eff376b76b7f7f8618420"
   },
   "refreshed_on": "2026-11-23",
   "refresh_verification": {

@@ -6,6 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from portfolio import DELIVERY, HERE, NOTES, TC, NCDB, STATCAN, collect, model_panel, page
 
+STORY_FAVICON = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTQiIGZpbGw9IiMxNTNhMzgiIHN0cm9rZT0iIzc5YmNhZCIgc3Ryb2tlLXdpZHRoPSIzIi8+PHBhdGggZD0iTTMyIDkgTDUxIDE2IFYzMSBDNTEgNDQgNDIuNSA1Mi41IDMyIDU2IEMyMS41IDUyLjUgMTMgNDQgMTMgMzEgVjE2IFoiIGZpbGw9IiMxNDZmNjQiIHN0cm9rZT0iI2UzZjdmMCIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMjggMjEgSDM2IEw0NCA0NyBDNDAuNSA1MC4yIDM2LjUgNTIuMyAzMiA1My43IEMyNy41IDUyLjMgMjMuNSA1MC4yIDIwIDQ3IFoiIGZpbGw9IiMwZjJiMjkiLz48cGF0aCBkPSJNMjguNSAyMSBMMjAuNSA0NyBNMzUuNSAyMSBMNDMuNSA0NyIgc3Ryb2tlPSIjZjlmOGYyIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTMyIDI0IFYyOSBNMzIgMzQgVjQwIE0zMiA0NSBWNTAiIHN0cm9rZT0iI2ZiYmYyNCIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iMTYuNSIgcj0iMi42IiBmaWxsPSIjZmJiZjI0Ii8+PC9zdmc+"
+
 STYLE = """
 header{background:#153a38;overflow:hidden;position:relative}
 header .kicker,header h1,header p{position:relative;z-index:1}
@@ -139,7 +141,7 @@ def build(draft=False):
     hero = f'<svg aria-hidden="true" class="hero-map" viewBox="{view_box}" fill="currentColor">{outlines}</svg>'
     destination = DELIVERY / ("public-preview.html" if draft else "index.html")
     destination.write_text(page("Road to Safety", "Explore when Canadian collisions are reported, how severe they are, and how published rates vary across the country.",
-                                narrative, STYLE, script, hero))
+                                narrative, STYLE, script, hero, favicon=STORY_FAVICON))
     if not draft:
         with ZipFile(DELIVERY / "road-to-safety-portfolio.zip", "w", ZIP_DEFLATED) as bundle:
             for filename in ("index.html", "technical-report.html", "road-to-safety-policy-brief.pdf"):
